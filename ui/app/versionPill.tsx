@@ -90,13 +90,21 @@ const titleStyle: any = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellips
 
 // The pill's own line: icon, title, chip, arrow. `lead` is the icon slot,
 // which a list row fills with its check instead.
-function Line({ v, chip, lead, current, trailing, arrow }: {
+function Line({ v, chip, lead, current, trailing, arrow, compact }: {
   v: Version; chip: Chip | null; lead: any; current?: boolean; trailing?: any; arrow?: 'down' | 'up';
+  // Title folded away (the closed pill at rest): flags only.
+  compact?: boolean;
 }) {
   return (
     <>
       <span style={{ flex: 'none', width: '16px', height: '16px', display: 'inline-flex' }}>{lead}</span>
-      <span style={{ ...titleStyle, color: current ? V2.brandHover : V2.fg, fontWeight: 600 }}>{v.name}</span>
+      <span style={{
+        ...titleStyle, color: current ? V2.brandHover : V2.fg, fontWeight: 600,
+        maxWidth: compact ? 0 : `${MAX_W}px`, opacity: compact ? 0 : 1,
+        // Takes its gap with it, so the chip sits where the title began.
+        marginRight: compact ? '-8px' : 0,
+        transition: `max-width ${DUR} ${EASE}, margin ${DUR} ${EASE}, opacity 0.18s`,
+      }}>{v.name}</span>
       {chip && <VersionChip chip={chip} current={current} />}
       <span style={{ flex: '1 1 0' }} />
       {trailing}
@@ -116,10 +124,14 @@ export function VersionPill({ versions, selected, defaultId, onSelect, onOpenCha
 }) {
   const [open, setOpenState] = useState(false);
   const [hi, setHi] = useState(0);
+  // Only a pointer that really moved may take the highlight: Chromium also
+  // fires mousemove when the list grows under a still cursor, which snapped a
+  // d-pad/arrow step straight back to the row under the pointer.
+  const lastPtr = useRef<string>('');
   const [active, setActive] = useState(false);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const measureRef = useRef<HTMLDivElement | null>(null);
-  const [widths, setWidths] = useState<{ closed: number[]; open: number } | null>(null);
+  const [widths, setWidths] = useState<{ closed: number[]; compact: number[]; open: number } | null>(null);
   const chips = chipsFor(versions);
   const selIdx = Math.max(0, versions.findIndex((v) => v.rom_id === selected));
   const sel = versions[selIdx];
@@ -141,9 +153,10 @@ export function VersionPill({ versions, selected, defaultId, onSelect, onOpenCha
     if (!m) return;
     const w = (k: string) => [...m.querySelectorAll<HTMLElement>(`[data-m="${k}"]`)]
       .map((e) => Math.ceil(e.getBoundingClientRect().width) + 2);
-    const heads = w('head'), rows = w('row');
+    const heads = w('head'), rows = w('row'), compact = w('compact');
     if (!heads.length) return;
-    setWidths({ closed: heads.map((x) => Math.min(x, MAX_W)), open: Math.min(Math.max(...heads, ...rows), MAX_W) });
+    setWidths({ closed: heads.map((x) => Math.min(x, MAX_W)), compact,
+      open: Math.min(Math.max(...heads, ...rows), MAX_W) });
   }, [sig, fontTick]);
 
   // A click anywhere else closes the list, as a menu does.
@@ -154,14 +167,16 @@ export function VersionPill({ versions, selected, defaultId, onSelect, onOpenCha
     return () => window.removeEventListener('mousedown', down, true);
   }, [open]);
 
-  const closedW = widths?.closed[selIdx] ?? 220;
+  // At rest the pill shows only the flags; hovered or focused, the title too.
+  const fullW = widths?.closed[selIdx] ?? 220;
+  const closedW = active || open ? fullW : widths?.compact[selIdx] ?? fullW;
   const openW = Math.max(widths?.open ?? closedW, closedW);
   const openH = ROW_H + 1 + versions.length * ROW_H;
 
   const pick = (i: number) => { onSelect(versions[i].rom_id); setOpen(false); };
   const toggle = () => {
     if (open) pick(hi);
-    else { setHi(selIdx); setOpen(true); }
+    else { setHi(selIdx); lastPtr.current = ''; setOpen(true); }
   };
 
   const lit = active || open;
@@ -204,13 +219,19 @@ export function VersionPill({ versions, selected, defaultId, onSelect, onOpenCha
         }}>
         {/* The pill's own line, which stays the list's head. */}
         <div style={{ ...lineStyle, height: '42px' }}>
-          <Line v={sel} chip={chips[selIdx]} lead={<Mdi d={MDI.cards} size={16} />} arrow={open ? 'up' : 'down'} />
+          <Line v={sel} chip={chips[selIdx]} lead={<Mdi d={MDI.cards} size={16} />} arrow={open ? 'up' : 'down'}
+            compact={!active && !open} />
         </div>
         <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>
           {versions.map((v, i) => (
             <div key={v.rom_id}
               onMouseDown={(e) => e.preventDefault()}
-              onMouseMove={() => { if (hi !== i) setHi(i); }}
+              onMouseMove={(e) => {
+                const at = `${e.screenX},${e.screenY}`;
+                if (at === lastPtr.current) return;
+                const first = !lastPtr.current; lastPtr.current = at;
+                if (!first && hi !== i) setHi(i);
+              }}
               onClick={(e) => { e.stopPropagation(); pick(i); }}
               style={{
                 ...lineStyle, height: `${ROW_H}px`,
@@ -230,6 +251,9 @@ export function VersionPill({ versions, selected, defaultId, onSelect, onOpenCha
           <div key={v.rom_id}>
             <div data-m="head" style={{ ...lineStyle, display: 'inline-flex' }}>
               <Line v={v} chip={chips[i]} lead={null} arrow="down" />
+            </div>
+            <div data-m="compact" style={{ ...lineStyle, display: 'inline-flex' }}>
+              <Line v={v} chip={chips[i]} lead={null} arrow="down" compact />
             </div>
             <div data-m="row" style={{ ...lineStyle, display: 'inline-flex' }}>
               <Line v={v} chip={chips[i]} lead={null} trailing={bookmarkMark(v.rom_id)} />

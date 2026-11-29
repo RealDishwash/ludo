@@ -7,7 +7,7 @@
 // focus.tsx are wired in here once, so a page composes controls rather than
 // re-deriving what a focusable thing has to do.
 
-import { useState, useEffect, useRef, forwardRef, type Ref, ChangeEvent} from "react";
+import { useState, useEffect, useLayoutEffect, useRef, forwardRef, type Ref, ChangeEvent} from "react";
 import { Focusable, TextField, GamepadButton, ModalRoot, useKeyboardBumpers} from "@ludo/host";
 import { V2, fmtBytes, formatEta, formatSpeed } from "./theme";
 import { V2Focus, V2_FOCUS_STYLE} from "./focus";
@@ -523,7 +523,7 @@ export function useHoldPress(onHold: (() => void) | undefined, onTap: () => void
 // `danger` is a filled-danger pill for the delete-confirm step. Pill radius
 // throughout; controller focus paints a brand ring + slight scale.
 export function GameActionButton({ icon, label, onClick, variant = 'surface', accent, disabled, progress, progressColor,
-  onOptionsButton, optionsHint, focusRef, onFocused, onBlurred, onHold, okHint }:
+  onOptionsButton, optionsHint, focusRef, onFocused, onBlurred, onHold, okHint, collapse, expand }:
   {
     icon: any; label?: string; onClick: () => void;
     variant?: 'emphasized' | 'surface' | 'danger'; accent?: 'danger'; disabled?: boolean;
@@ -533,10 +533,20 @@ export function GameActionButton({ icon, label, onClick, variant = 'surface', ac
     // Holding A / Enter does this instead of onClick (a tap still clicks);
     // okHint is the bottom bar's label for A, e.g. "Download (hold: Regions)".
     onHold?: () => void; okHint?: string;
+    // Icon only at rest; the label slides out while hovered or focused.
+    collapse?: boolean; expand?: boolean;
   }) {
   const [active, setActive] = useState(false);
   const hold = useHoldPress(onHold && !disabled ? onHold : undefined, () => !disabled && onClick());
-  const labelled = !!label;
+  const labelled = !!label && !collapse;
+  const shown = active || !!expand;
+  const labelRef = useRef<HTMLSpanElement | null>(null);
+  const [labelW, setLabelW] = useState(0);
+  useLayoutEffect(() => { if (collapse) setLabelW(labelRef.current?.scrollWidth || 0); }, [collapse, label]);
+  // A label that changes in place (Add to Steam → Adding… → In Steam) slides
+  // in like every other swap on the page; the first one shows without motion.
+  const firstLabel = useRef(label);
+  const labelSwapped = label !== firstLabel.current;
   const hasProgress = typeof progress === 'number';
   const pct = hasProgress ? Math.max(0, Math.min(100, progress as number)) : 0;
   // One-shot width "pop" when a download begins: as the label grows from
@@ -567,13 +577,15 @@ export function GameActionButton({ icon, label, onClick, variant = 'surface', ac
     // greyed-out Play still has to take focus to show why it can't play, and
     // without it the controller lands on Delete beside it instead.
     cursor: disabled ? 'default' : 'pointer', filter: disabled ? 'opacity(0.5)' : undefined,
-    ...(labelled ? { padding: '0 24px' } : { width: '44px' }),
+    ...(collapse ? { padding: shown ? '0 20px 0 13px' : '0 12.5px', minWidth: '44px', boxSizing: 'border-box' }
+      : labelled ? { padding: '0 24px' } : { width: '44px' }),
     // A progress label grows by a whole digit at 10% and again at 100%, and the
     // pill is sized by its content — so without a floor it visibly widens twice
     // during a download, after the one-shot dlGrow pop has already settled.
     // Sized for the longest label this button ever shows ("Downloading… 100%").
     ...(labelled && hasProgress ? { minWidth: '208px' } : {}),
-    transition: 'background 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, border-color 0.15s',
+    transition: 'background 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, border-color 0.15s'
+      + (collapse ? ', padding 0.26s cubic-bezier(0.22,1,0.36,1)' : ''),
     // Grow rightward from the left edge as the label widens — no overshoot.
     ...(pop ? { animation: 'dlGrow 0.4s ease', transformOrigin: 'left center' } : {}),
   };
@@ -622,9 +634,20 @@ export function GameActionButton({ icon, label, onClick, variant = 'surface', ac
           animation: 'dlFillIn 0.3s ease', pointerEvents: 'none',
         }} />
       )}
-      <span style={{ position: 'relative', zIndex: 1, display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+      <span style={{ position: 'relative', zIndex: 1, display: 'inline-flex', alignItems: 'center', gap: collapse ? 0 : '8px' }}>
         {icon}
-        {label && <span>{label}</span>}
+        {label && !collapse && <span>{label}</span>}
+        {label && collapse && (
+          <span style={{
+            display: 'inline-block', overflow: 'hidden', whiteSpace: 'nowrap',
+            maxWidth: shown ? `${labelW}px` : 0, opacity: shown ? 1 : 0,
+            transition: 'max-width 0.26s cubic-bezier(0.22,1,0.36,1), opacity 0.18s',
+          }}>
+            <span ref={labelRef} key={String(label)} style={{ display: 'inline-block', paddingLeft: '8px',
+              animation: labelSwapped ? 'labelSwap 0.28s cubic-bezier(0.22,1,0.36,1)' : undefined }}>{label}</span>
+            <style>{`@keyframes labelSwap { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }`}</style>
+          </span>
+        )}
         {optionsHint && (
           <span style={{
             marginLeft: '2px', fontSize: '11px', fontWeight: 700, lineHeight: 1,

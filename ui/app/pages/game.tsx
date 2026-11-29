@@ -1850,6 +1850,11 @@ export function GameDetailPage() {
   // With versions, the buttons follow the one picked: Play when it is here,
   // Download when it isn't (even if another version is).
   const ctaDownload = isMultiRegion ? !selOnDisk : !isDownloaded;
+  // The buttons that come with Play slide in only when Play replaces
+  // Download on this page, not when the page opens.
+  const ctaSwitched = useRef(false);
+  const ctaPrev = useRef(ctaDownload);
+  if (ctaPrev.current !== ctaDownload) { ctaPrev.current = ctaDownload; ctaSwitched.current = true; }
   // The meta row's tags describe the version picked, so they come from its
   // own detail.
   const [selDetail, setSelDetail] = useState<any>(null);
@@ -2210,6 +2215,7 @@ export function GameDetailPage() {
           {/* Entered from anywhere (Up from the tabs), focus lands on the
               primary action — Play/Download — never on Delete beside it. */}
           <Focusable noFocusRing flow-children="horizontal" {...NAV_ENTER_FIRST} style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <MorphSlot mode={ctaDownload ? (metaDetail?.no_server_file ? 'nofile' : 'download') : confirmDelete ? 'delete' : 'play'}>
             {ctaDownload && metaDetail?.no_server_file ? (
               <GameActionButton variant="emphasized" focusRef={ctaRef} disabled label="No file" icon={<FaBan size={15} />}
                 onClick={() => {}} />
@@ -2228,18 +2234,7 @@ export function GameDetailPage() {
                 icon={downloading
                   ? <FaSync size={15} style={{ animation: 'spin 1s linear infinite' }} />
                   : <FaDownload size={15} />} />
-            ) : null}
-            {/* Unpacking can't be stopped part-way, so the ✕ goes with the transfer. */}
-            {ctaDownload && downloading && !extracting && (
-              <GameActionButton accent={cancelArm.armed ? undefined : 'danger'}
-                variant={cancelArm.armed ? 'danger' : 'surface'}
-                onClick={cancelArm.press} onBlurred={cancelArm.disarm}
-                okHint={cancelArm.armed ? 'Confirm cancel' : 'Cancel download'}
-                icon={<FaTimes size={14} />} />
-            )}
-            {ctaDownload && versionControls}
-            {ctaDownload ? null : !confirmDelete ? (
-              <>
+            ) : !confirmDelete ? (
                 <GameActionButton variant="emphasized" focusRef={ctaRef} disabled={!!busy || noEmulator}
                   onClick={() => doLaunch()}
                   okHint={noEmulator ? undefined : resumable ? 'Resume' : 'Play'}
@@ -2248,7 +2243,21 @@ export function GameDetailPage() {
                   icon={busy === 'launch'
                     ? <FaSync size={15} style={{ animation: 'spin 1s linear infinite' }} />
                     : <FaPlay size={14} style={{ marginLeft: '2px' }} />} />
-                {versionControls}
+            ) : null}
+            </MorphSlot>
+            {/* Unpacking can't be stopped part-way, so the ✕ goes with the transfer. */}
+            {ctaDownload && downloading && !extracting && (
+              <GameActionButton accent={cancelArm.armed ? undefined : 'danger'}
+                variant={cancelArm.armed ? 'danger' : 'surface'}
+                onClick={cancelArm.press} onBlurred={cancelArm.disarm}
+                okHint={cancelArm.armed ? 'Confirm cancel' : 'Cancel download'}
+                icon={<FaTimes size={14} />} />
+            )}
+            {/* One place for both Play and Download, so switching version
+                doesn't remount the picker out from under the focus. */}
+            {(ctaDownload || !confirmDelete) && versionControls}
+            {ctaDownload ? null : !confirmDelete ? (
+              <span key="play-extras" style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', animation: ctaSwitched.current ? 'ctaExtrasIn 0.3s cubic-bezier(0.22,1,0.36,1)' : undefined }}>
                 {noEmulator && ctaFocused && (
                   <span style={{ fontSize: '12px', color: V2.warning, maxWidth: '260px', lineHeight: 1.35 }}>
                     {gameStandalone
@@ -2256,10 +2265,11 @@ export function GameDetailPage() {
                       : 'No emulator installed — install RetroArch from Home to play.'}
                   </span>
                 )}
-                {/* Labelled, so it says what it does and whether it's done:
-                    "Add to Steam", then "In Steam" with a check once added. */}
+                {/* Icon only until hovered or focused, then labelled: "Add to
+                    Steam", or "In Steam" with a check once added. */}
                 {steamShortcut.supported && (
                   <GameActionButton variant="surface" disabled={steamShortcut.busy}
+                    collapse expand={steamShortcut.busy}
                     onClick={steamShortcut.toggle}
                     okHint={steamShortcut.installed ? 'Remove from Steam' : 'Add to Steam'}
                     label={steamShortcut.busy
@@ -2294,7 +2304,7 @@ export function GameDetailPage() {
                     Uploading save…
                   </span>
                 )}
-              </>
+              </span>
             ) : (
               <>
                 <GameActionButton variant="danger" disabled={!!busy} onClick={doDelete} okHint="Confirm delete"
@@ -2507,5 +2517,44 @@ export function GameDetailPage() {
       </Focusable>
     </Focusable>,
     bgUri,
+  );
+}
+
+
+// The primary button's slot. Its width follows the button inside it, so
+// swapping Play for Download (picking a version that isn't here) slides the
+// controls beside it instead of jumping, and the new button fades in.
+function MorphSlot({ mode, children }: { mode: string; children: any }) {
+  const inner = useRef<HTMLSpanElement | null>(null);
+  const [w, setW] = useState<number | null>(null);
+  const first = useRef(true);
+  useLayoutEffect(() => {
+    const el = inner.current;
+    if (!el) return;
+    // offsetWidth: the entry animation transforms the button, and a transformed
+    // bounding box would size the slot short of it.
+    const measure = () => setW(el.offsetWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [mode]);
+  const animate = !first.current;
+  useEffect(() => { first.current = false; }, [mode]);
+  return (
+    <span style={{
+      display: 'inline-flex', flex: 'none', height: '44px', overflow: 'visible',
+      width: w == null ? undefined : `${w}px`,
+      transition: 'width 0.26s cubic-bezier(0.22,1,0.36,1)',
+    }}>
+      <span ref={inner} key={mode} style={{
+        display: 'inline-flex', alignItems: 'center', gap: '10px', width: 'max-content',
+        animation: animate ? 'ctaSwap 0.26s cubic-bezier(0.22,1,0.36,1)' : undefined,
+      }}>{children}</span>
+      <style>{`
+        @keyframes ctaSwap { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+        @keyframes ctaExtrasIn { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+      `}</style>
+    </span>
   );
 }
