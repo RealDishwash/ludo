@@ -150,10 +150,9 @@ describe("focus walk", { skip: SKIP }, () => {
               .filter((o) => o.getBoundingClientRect().bottom <= ar.top + 1)
               .map((o) => (o.innerText || o.getAttribute('aria-label') || o.className).replace(/\s+/g, ' ').slice(0, 30) + (window.__walkDebug ? ' @' + Math.round(o.getBoundingClientRect().top) + ' active:' + a.outerHTML.slice(0,200) + '@' + Math.round(ar.top) + ' ' + o.outerHTML.slice(0,160) : ''));
           });
-          // Arrow keys inside a text field move the caret, not focus: there the
-          // keyboard is meant to stop, and only the pad has to get past.
-          const inField = await r.page.evaluate(() => document.activeElement?.tagName === "INPUT");
-          if (!(input === "keyboard" && inField)) assert.deepEqual(above, [], "Up got stuck below these");
+          // A one-line field doesn't stop the keyboard either: Up/Down have no
+          // caret job there, so they move focus as the d-pad does.
+          assert.deepEqual(above, [], "Up got stuck below these");
           assert.deepEqual(r.errors, []);
         } finally { await r.close(); }
       });
@@ -196,6 +195,30 @@ describe("focus walk", { skip: SKIP }, () => {
       });
     }
   }
+
+  // Inside a one-line field Up/Down leave it (the keyboard had no way out),
+  // while Left/Right still move the caret.
+  test("search field — keyboard: Up/Down leave it, Left/Right stay in it", async () => {
+    const r = await openRoute(browser, server.origin, "/romm-sync-stats");
+    try {
+      await r.page.mouse.move(0, 0);
+      const field = r.page.locator(".romm-search-input input").first();
+      await field.focus();
+      const inField = () => r.page.evaluate(() => document.activeElement?.tagName === "INPUT");
+      for (const k of ["ArrowLeft", "ArrowRight"]) {
+        await r.page.keyboard.press(k); await r.page.waitForTimeout(250);
+        assert.ok(await inField(), `${k} took focus out of the field`);
+      }
+      await r.page.keyboard.press("ArrowDown"); await r.page.waitForTimeout(350);
+      assert.ok(!(await inField()), "ArrowDown stayed in the field");
+      const below = await focusedText(r.page);
+      assert.notEqual(below, "<nothing>", "ArrowDown dropped focus");
+      await field.focus();
+      await r.page.keyboard.press("ArrowUp"); await r.page.waitForTimeout(350);
+      assert.ok(!(await inField()), "ArrowUp stayed in the field");
+      assert.deepEqual(r.errors, []);
+    } finally { await r.close(); }
+  });
 
   // Changing month in the recap swaps straight to the next month: never a
   // frame of "Putting … together…" in between, even against a slow backend.

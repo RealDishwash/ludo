@@ -1512,9 +1512,11 @@ export function startGamepad() {
     if (!dir) return;
     // Leave browser/OS shortcuts (and text selection) alone.
     if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
-    // Inside a text field the arrows belong to the caret, not to navigation.
+    // Inside a text field the arrows belong to the caret, not to navigation —
+    // except Up/Down in a one-line input, which have no caret job there and
+    // are the only way a keyboard user can leave the field.
     const t = e.target as HTMLElement | null;
-    if (t && isEditable(t)) return;
+    if (t && isEditable(t) && !(t.tagName === "INPUT" && (dir === "up" || dir === "down"))) return;
     // The whole point: stop Chromium scrolling the page out from under us.
     e.preventDefault();
     // Auto-repeat keydowns still need the preventDefault above, but direction()
