@@ -106,7 +106,7 @@ def partition(magic, entry_size, members):
             + b''.join(p for _n, p in members))
 
 
-def test_nsz(tmp):
+def check_nsz(tmp):
     nca1, plain1 = make_nca('one')
     nca2, plain2 = make_nca('two')
     members = [(nca_name(nca1)[:-4] + '.ncz', make_ncz(nca1, plain1)),
@@ -125,7 +125,7 @@ def test_nsz(tmp):
     check('other members copied', got.get('0100000000001000000000000000000a.tik'), b'ticket')
 
 
-def test_corrupt(tmp):
+def check_corrupt(tmp):
     nca, plain = make_nca('bad')
     ncz = bytearray(make_ncz(nca, plain))
     # A different key re-encrypts to different bytes; the name check catches it.
@@ -144,7 +144,7 @@ def test_corrupt(tmp):
     check('with no partial file left', sorted(p.name for p in tmp.glob('Bad*')), ['Bad.nsz'])
 
 
-def test_xcz(tmp):
+def check_xcz(tmp):
     nca, plain = make_nca('cart')
     secure = partition(Z._HFS0_MAGIC, Z._HFS0_ENTRY,
                        [(nca_name(nca)[:-4] + '.ncz', make_ncz(nca, plain))])
@@ -196,7 +196,7 @@ def main():
           'free space' in Z.describe_failure(OSError(28, 'No space left on device')), True)
     check('a bad file says to download it again',
           'download it' in Z.describe_failure(Z.DecompressError('NCZ ends early')), True)
-    for test in (test_nsz, test_corrupt, test_xcz):
+    for test in (check_nsz, check_corrupt, check_xcz):
         with tempfile.TemporaryDirectory() as d:
             test(Path(d))
     print()
@@ -205,6 +205,10 @@ def main():
         return 1
     print("all ok")
     return 0
+
+
+def test_main():
+    assert not main()
 
 
 if __name__ == '__main__':

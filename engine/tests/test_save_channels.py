@@ -689,6 +689,11 @@ def test_launch_and_background():
         check('launch: nothing baselined', marked, [])
 
 
+# main() replaces the real toast emitter with a no-op; pytest skips main(),
+# so give REAL_EMIT its value at import too.
+REAL_EMIT = sync_core._emit_game_sync_toast
+
+
 def main():
     # The manager's paths record to the activity log under the default app
     # id, which is a real app's file; keep test runs out of it.

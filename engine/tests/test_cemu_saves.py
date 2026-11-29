@@ -111,7 +111,7 @@ def zip_of(path, files):
     return path
 
 
-def test_accounts(tmp):
+def check_accounts(tmp):
     mlc = tmp / 'mlc01'
     check('no accounts yet', C.accounts(mlc), {})
     pid = C.add_account(mlc, 'Mia')
@@ -148,7 +148,7 @@ def test_accounts(tmp):
     check('invalid account ignored', 0x8000000F in C.accounts(mlc), False)
 
 
-def test_active(tmp):
+def check_active(tmp):
     config, data = tmp / 'cfg', tmp / 'data'
     inst = C.Install(config, data)
     C.add_account(inst.mlc, 'Mia')
@@ -164,7 +164,7 @@ def test_active(tmp):
     check('custom mlc', inst.mlc, tmp / 'elsewhere')
 
 
-def test_installs(tmp):
+def check_installs(tmp):
     import os
     home = tmp / 'home'
     old = {k: os.environ.get(k) for k in ('HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME')}
@@ -193,7 +193,7 @@ def test_installs(tmp):
                 os.environ[k] = v
 
 
-def test_units_and_pack(tmp):
+def check_units_and_pack(tmp):
     mlc = tmp / 'mlc01'
     title = mlc / 'usr/save/00050000/10198f00'
     write(title / 'meta/saveinfo.xml', b'<info/>')
@@ -222,7 +222,7 @@ def test_units_and_pack(tmp):
     return a
 
 
-def test_restore(tmp, pack):
+def check_restore(tmp, pack):
     mlc = tmp / 'mlc02'
     title = mlc / 'usr/save/00050000/10198f00'
     write(title / 'user/80000001/slot1.dat', b'default keeps this')
@@ -277,7 +277,7 @@ def test_restore(tmp, pack):
         check('escape refused', True, True)
 
 
-def test_title_ids(tmp):
+def check_title_ids(tmp):
     meta = b'<?xml version="1.0"?><menu><title_id type="hexBinary" length="8">0005000010198F00</title_id></menu>'
     game = tmp / 'Terraria'
     write(game / 'meta/meta.xml', meta)
@@ -306,14 +306,18 @@ def test_title_ids(tmp):
 def main():
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d)
-        test_accounts(tmp / 'acc')
-        test_active(tmp / 'act')
-        test_installs(tmp / 'inst')
-        pack = test_units_and_pack(tmp / 'units')
-        test_restore(tmp / 'restore', pack)
-        test_title_ids(tmp / 'tid')
+        check_accounts(tmp / 'acc')
+        check_active(tmp / 'act')
+        check_installs(tmp / 'inst')
+        pack = check_units_and_pack(tmp / 'units')
+        check_restore(tmp / 'restore', pack)
+        check_title_ids(tmp / 'tid')
     print(f"\n{len(FAILURES)} failure(s)" if FAILURES else "\nall passed")
     return 1 if FAILURES else 0
+
+
+def test_main():
+    assert not main()
 
 
 if __name__ == '__main__':

@@ -47,7 +47,7 @@ def overlay_dir_line(ra, core):
     return lines[0] if lines else None
 
 
-def test_overlay(d):
+def check_overlay(d):
     d = Path(d)
     cfg = d / 'cfg'
     user_cores = cfg / 'cores'
@@ -84,7 +84,7 @@ def test_overlay(d):
           overlay_dir_line(make_ra(cfg, str(distro)), None), None)
 
 
-def test_lib64_search(d):
+def check_lib64_search(d):
     """With only /usr/lib64/libretro holding cores, it is the one found."""
     fake = Path(d) / 'lib64'
     fake.mkdir()
@@ -123,11 +123,15 @@ def test_lib64_search(d):
 
 def main():
     with tempfile.TemporaryDirectory() as d:
-        test_overlay(d)
+        check_overlay(d)
     with tempfile.TemporaryDirectory() as d:
-        test_lib64_search(d)
+        check_lib64_search(d)
     print(f"\n{len(FAILURES)} failure(s)" if FAILURES else "\nall passed")
     return 1 if FAILURES else 0
+
+
+def test_main():
+    assert not main()
 
 
 if __name__ == '__main__':
