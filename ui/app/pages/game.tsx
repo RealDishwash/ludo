@@ -1599,6 +1599,16 @@ export function GameDetailPage() {
   const [busy, setBusy] = useState<null | 'download' | 'delete' | 'launch'>(null);
   const resumable = useResumable(game?.rom_id);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Cancelling the confirmation hands focus back to the trash button it came
+  // from, instead of losing it when the confirm buttons unmount.
+  const deleteRef = useRef<any>(null);
+  const refocusDelete = useRef(false);
+  const cancelDelete = () => { refocusDelete.current = true; setConfirmDelete(false); };
+  useEffect(() => {
+    if (confirmDelete || !refocusDelete.current) return;
+    refocusDelete.current = false;
+    (deleteRef.current as HTMLElement | null)?.focus?.();
+  }, [confirmDelete]);
   const [isDownloaded, setIsDownloaded] = useState<boolean>(!!game?.is_downloaded);
   const [discs, setDiscs] = useState<LocalDisc[]>([]);
   const [discLast, setDiscLast] = useState<string>('');
@@ -2121,7 +2131,9 @@ export function GameDetailPage() {
   // Back returns to the page this game was opened from (collection/platform games
   // page or the library index). onCancelButton CONSUMES B so Steam's default
   // router-back doesn't also fire (which would land somewhere else entirely).
-  const onBack = () => libBack(getLibGameOrigin());
+  // Back (B / Esc) first drops a pending delete confirmation, as its ✕ does;
+  // only with nothing pending does it leave the page.
+  const onBack = () => { if (confirmDelete) cancelDelete(); else libBack(getLibGameOrigin()); };
 
   return v2Page(
     <Focusable noFocusRing onButtonDown={onButtonDown} onCancelButton={onBack}
@@ -2289,7 +2301,7 @@ export function GameDetailPage() {
                         </span>} />
                 )}
                 <GameActionButton variant="surface" accent="danger" onClick={() => setConfirmDelete(true)} okHint="Delete"
-                  icon={<FaTrash size={15} />} />
+                  focusRef={deleteRef} icon={<FaTrash size={15} />} />
                 <GameActionButton variant="surface" onClick={openMenu} okHint="Options"
                   icon={<FaEllipsisH size={15} />} />
                 {/* Sits beside Play rather than replacing it: a save going up
@@ -2312,7 +2324,7 @@ export function GameDetailPage() {
                   icon={busy === 'delete'
                     ? <FaSync size={15} style={{ animation: 'spin 1s linear infinite' }} />
                     : <FaTrash size={15} />} />
-                <GameActionButton variant="surface" onClick={() => setConfirmDelete(false)} okHint="Cancel"
+                <GameActionButton variant="surface" onClick={cancelDelete} okHint="Cancel"
                   icon={<FaTimes size={16} />} />
                 {/* Deleting a normal game is undoable — it is still on RomM. For
                     an orphan this local copy is the last one, so the confirm
