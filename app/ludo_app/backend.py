@@ -8890,6 +8890,47 @@ class LudoBackend:
             logging.error(f"get_sibling_roms error: {e}", exc_info=True)
             return {'success': False, 'siblings': [], 'message': str(e)}
 
+    async def get_default_version(self, rom_id: int):
+        """Which version of a game this RomM user marked as its default.
+
+        RomM keeps it per user as rom_user.is_main_sibling: on the ROM itself,
+        and on each entry of its sibling_roms. 0 when none is marked.
+        """
+        try:
+            if not (self._romm_client and self._romm_client.authenticated):
+                return {'success': False, 'message': 'Not connected to RomM'}
+            r = self._romm_client.session.get(
+                urljoin(self._romm_client.base_url, f'/api/roms/{rom_id}'), timeout=15)
+            if r.status_code != 200:
+                return {'success': False, 'message': f'HTTP {r.status_code}'}
+            d = r.json()
+            main = rom_id if (d.get('rom_user') or {}).get('is_main_sibling') else 0
+            for s in d.get('sibling_roms') or []:
+                if not main and s.get('is_main_sibling'):
+                    main = s.get('id') or 0
+            return {'success': True, 'default_id': main}
+        except Exception as e:
+            logging.error(f"get_default_version error: {e}", exc_info=True)
+            return {'success': False, 'message': str(e)}
+
+    async def set_default_version(self, rom_id: int, on: bool):
+        """Mark (or unmark) one version as the game's default in RomM.
+
+        Marking one unmarks its siblings server-side (update_rom_user).
+        """
+        try:
+            if not (self._romm_client and self._romm_client.authenticated):
+                return {'success': False, 'message': 'Not connected to RomM'}
+            r = self._romm_client.session.put(
+                urljoin(self._romm_client.base_url, f'/api/roms/{rom_id}/props'),
+                json={'is_main_sibling': bool(on)}, timeout=15)
+            if r.status_code != 200:
+                return {'success': False, 'message': f'HTTP {r.status_code}'}
+            return {'success': True}
+        except Exception as e:
+            logging.error(f"set_default_version error: {e}", exc_info=True)
+            return {'success': False, 'message': str(e)}
+
     async def get_local_siblings(self, rom_id: int):
         """Return which siblings of a ROM are downloaded locally."""
         try:

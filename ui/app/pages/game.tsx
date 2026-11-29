@@ -5,7 +5,7 @@ import { FaBan, FaWrench, FaChevronDown, FaChevronRight, FaBookmark, FaBoxOpen, 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { V2Focus, V2_FOCUS_STYLE, v2Page } from "../focus";
 import { peekDetail, storeDetail } from "../detailcache";
-import { deleteGame, downloadGame, getGameDetail, refreshGameMetadata, getLocalDiscs, getRaEarned, getSaveHistory, getSaveScreenshot, restoreSaveVersion, getLocalSiblings, getSwitchAddOns, setSwitchAddOnEnabled, setSwitchDlc, setSwitchUpdate, fetchSwitchAddOn, getGamePlayTime } from "../rpc";
+import { deleteGame, downloadGame, getGameDetail, refreshGameMetadata, getLocalDiscs, getRaEarned, getSaveHistory, getSaveScreenshot, restoreSaveVersion, getLocalSiblings, getRegionOrder, getDefaultVersion, setDefaultVersion, getSwitchAddOns, setSwitchAddOnEnabled, setSwitchDlc, setSwitchUpdate, fetchSwitchAddOn, getGamePlayTime } from "../rpc";
 import { _libRefreshListeners, _switchModsChangedListeners } from "../events";
 import { _forceGamepadFocus, _gpFocusEl, playSteamSound, useAutoFocus } from "../shell";
 import { Bumper, GameActionButton, PlatformIcon, V2Button, V2CardRow, V2SettingsRow, V2Switch, MODAL_SCRIM_INSET, SectionHeading, ToastCover, useRommImage, useArmedPress} from "../kit";
@@ -21,11 +21,13 @@ import { MdVerified } from "react-icons/md";
 import { getLibGameHolder, getLibGameOrigin, libCacheSetDownloaded, openGameById} from "../libcache";
 import { cannotLaunch, runLaunch, useResumable } from "../launch";
 import { standaloneFor, useEmulatorStatus } from "../emulator";
-import { LocalDisc, discDisplayLabel, openDiscPicker, openRegionPicker } from "../tiles";
+import { LocalDisc, discDisplayLabel, openDiscPicker, openRegionPicker, versionParts } from "../tiles";
 import { useSaveActivityFor } from "../status";
 import { SwitchDlcModal, addOnLabel, fetchLabel, openUpdatePicker, runEdenChange, useFetchProgress } from "../switchAddOns";
 import { SwitchModPackagesSection } from "../switchModPackages";
 import { useGameSteamShortcut } from "../steamShortcut";
+import { openingVersion, regionRank as rankRegion, regionRanks, sortByRank } from "../versionOrder";
+import { MDI, Mdi, VersionPill, type Version } from "../versionPill";
 import { openGameMenu } from "../gameMenu";
 // One game, in full: the hero art, the actions, and the four metadata tabs.
 //
@@ -1802,6 +1804,91 @@ export function GameDetailPage() {
 
   // Hold A on Download / Play: pick the version (region) to get or start.
   const isMultiRegion = !!game?.region_count && game.region_count > 1;
+
+  // The version switcher beside Download / Play: the version the buttons act
+  // on, which versions are on disk, and the one marked default in RomM.
+  // The library's main version leads; the rest follow Settings ▸ Region order.
+  const [regionRank, setRegionRank] = useState<Record<string, number>>({});
+  const rankLoad = useRef<Promise<Record<string, number>> | null>(null);
+  const loadRanks = () => rankLoad.current ??= getRegionOrder()
+    .then((r: any) => { const rk = regionRanks(r?.success ? r.order : []); setRegionRank(rk); return rk; })
+    .catch(() => ({}));
+  const versionRank = (v: Version, rk = regionRank) => rankRegion(versionParts(v.file).region, rk);
+  const versions: Version[] = !game || !isMultiRegion ? [] : [
+    { rom_id: game.rom_id, name: detail?.name || game.name,
+      file: game.file_name?.replace(/\.[^.]+$/, ''), ext: game.file_name?.match(/\.([^.]+)$/)?.[1] },
+    ...sortByRank(((game.sibling_roms || []) as any[]).map((s): Version => ({
+      rom_id: s.rom_id, name: s.name, file: s.fs_name_no_ext, ext: s.fs_extension })), (v) => versionRank(v)),
+  ];
+  const rankOf = (id: number, rk: Record<string, number>) => {
+    const v = versions.find((x) => x.rom_id === id);
+    return v ? versionRank(v, rk) : 2e6;
+  };
+  const [selVersion, setSelVersion] = useState<number>(game?.rom_id ?? -1);
+  // Tags animate only after the user picks a version, not on the first paint.
+  const tagsPicked = useRef(false);
+  const [onDiskIds, setOnDiskIds] = useState<Set<number> | null>(null);
+  const [defaultVersion, setDefaultVersionId] = useState<number>(0);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const loadVersions = async (pickLast: boolean) => {
+    if (!game || !isMultiRegion) return;
+    try {
+      const [r, rk] = await Promise.all([getLocalSiblings(game.rom_id), loadRanks()]);
+      if (!r?.success) return;
+      const ids = new Set<number>(r.downloaded_ids || []);
+      setOnDiskIds(ids);
+      if (pickLast) setSelVersion(openingVersion(game.rom_id, [...ids], r.last || 0, (id) => rankOf(id, rk)));
+    } catch { /* stays on the game itself */ }
+  };
+  useEffect(() => {
+    setSelVersion(game?.rom_id ?? -1); setOnDiskIds(null); setDefaultVersionId(0);
+    if (!game || !isMultiRegion) return;
+    void loadVersions(true);
+    getDefaultVersion(game.rom_id).then((r: any) => { if (r?.success) setDefaultVersionId(r.default_id || 0); }).catch(() => { });
+  }, [game?.rom_id]);
+  const selOnDisk = onDiskIds ? onDiskIds.has(selVersion) : isDownloaded;
+  // With versions, the buttons follow the one picked: Play when it is here,
+  // Download when it isn't (even if another version is).
+  const ctaDownload = isMultiRegion ? !selOnDisk : !isDownloaded;
+  // The meta row's tags describe the version picked, so they come from its
+  // own detail.
+  const [selDetail, setSelDetail] = useState<any>(null);
+  useEffect(() => {
+    if (!game || selVersion === game.rom_id) return;
+    const hit = peekDetail(selVersion);
+    if (hit) { setSelDetail(hit); return; }
+    let alive = true;
+    getGameDetail(selVersion).then((r: any) => {
+      if (alive && r?.success) { storeDetail(selVersion, r); setSelDetail(r); }
+    }).catch(() => { });
+    return () => { alive = false; };
+  }, [selVersion, game?.rom_id]);
+  const metaDetail = !game || selVersion === game.rom_id ? detail
+    : selDetail && selDetail.rom_id === selVersion ? selDetail : detail;
+  const isDefault = !!defaultVersion && defaultVersion === selVersion;
+  const toggleDefault = async () => {
+    const id = selVersion, on = !isDefault;
+    const r = await setDefaultVersion(id, on).catch((e: any) => ({ success: false, message: String(e) }));
+    if (!r?.success) {
+      toaster.toast({ title: 'Could not change the default version', body: r?.message || 'RomM did not answer' });
+      return;
+    }
+    setDefaultVersionId(on ? id : 0);
+    const v = versions.find((x) => x.rom_id === id);
+    toaster.toast({ title: on ? 'Default version set' : 'Default version removed', body: v?.name || '' });
+  };
+  const versionControls = isMultiRegion && versions.length > 1 ? (
+    <>
+      <VersionPill versions={versions} selected={selVersion} defaultId={defaultVersion}
+        onSelect={(id: number) => { tagsPicked.current = true; setSelVersion(id); }} onOpenChange={setVersionsOpen} />
+      {/* Acts on the version shown, so it steps aside while the list is open. */}
+      <span style={{ display: 'inline-flex', opacity: versionsOpen ? 0 : 1, pointerEvents: versionsOpen ? 'none' : undefined, transition: 'opacity 0.15s' }}>
+        <GameActionButton variant="surface" onClick={() => { void toggleDefault(); }}
+          okHint={isDefault ? 'Unset default version' : 'Set as default version'}
+          icon={<Mdi d={isDefault ? MDI.bookmark : MDI.bookmarkOutline} size={18} color={isDefault ? V2.brandHover : undefined} />} />
+      </span>
+    </>
+  ) : null;
   const openRegions = async () => {
     if (!game) return;
     let ids = new Set<number>(), noFile = new Set<number>(), last: number | undefined;
@@ -1826,7 +1913,8 @@ export function GameDetailPage() {
 
   const doLaunch = async (disc?: string | null, label?: string) => {
     if (!game) return;
-    await runLaunch(game.rom_id, detail?.name || game.name, disc ?? null, label, setBusy);
+    await runLaunch(game.rom_id, detail?.name || game.name, disc ?? null, label, setBusy, undefined,
+      isMultiRegion && selVersion !== game.rom_id ? selVersion : null);
     if (disc) setDiscReload((n) => n + 1);  // refresh remembered-disc marker
   };
 
@@ -1888,9 +1976,9 @@ export function GameDetailPage() {
   // Header tag chips (RomM GameHeader): regions (info), languages (brand),
   // custom tags (neutral) — each an RTag.
   const headerTags: { text: string; tone: 'info' | 'brand' | 'neutral' }[] = [
-    ...((detail?.regions || []) as string[]).map((r) => ({ text: r, tone: 'info' as const })),
-    ...((detail?.languages || []) as string[]).map((l) => ({ text: l, tone: 'brand' as const })),
-    ...((detail?.tags || []) as string[]).map((t) => ({ text: t, tone: 'neutral' as const })),
+    ...((metaDetail?.regions || []) as string[]).map((r) => ({ text: r, tone: 'info' as const })),
+    ...((metaDetail?.languages || []) as string[]).map((l) => ({ text: l, tone: 'brand' as const })),
+    ...((metaDetail?.tags || []) as string[]).map((t) => ({ text: t, tone: 'neutral' as const })),
   ];
 
   // Overview "InfoGrid" sections — icon + label + chip items (RomM InfoGrid).
@@ -2065,7 +2153,11 @@ export function GameDetailPage() {
               ))}
               {/* Verified — icon-only check matching RomM GameHeader
                   (mdi-check-decagram seal); MdVerified is its react-icons twin. */}
-              {detail?.verified && (
+              <span key={`${metaDetail?.verified ? 1 : 0}|${headerTags.map((t) => t.text).join('|')}`}
+                style={{ display: 'inline-flex', alignItems: 'center',
+                  animation: tagsPicked.current ? 'tagSwap 0.28s cubic-bezier(0.22,1,0.36,1)' : undefined }}>
+              <style>{`@keyframes tagSwap { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }`}</style>
+              {metaDetail?.verified && (
                 <>
                   <span style={{ opacity: 0.3, margin: '0 8px' }}>·</span>
                   <MdVerified size={17} color={V2.success} />
@@ -2092,6 +2184,7 @@ export function GameDetailPage() {
                   </span>
                 </>
               )}
+              </span>
             </div>
           </div>
 
@@ -2117,13 +2210,16 @@ export function GameDetailPage() {
           {/* Entered from anywhere (Up from the tabs), focus lands on the
               primary action — Play/Download — never on Delete beside it. */}
           <Focusable noFocusRing flow-children="horizontal" {...NAV_ENTER_FIRST} style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-            {!isDownloaded && detail?.no_server_file ? (
+            {ctaDownload && metaDetail?.no_server_file ? (
               <GameActionButton variant="emphasized" focusRef={ctaRef} disabled label="No file" icon={<FaBan size={15} />}
                 onClick={() => {}} />
-            ) : !isDownloaded ? (
-              <GameActionButton variant="emphasized" focusRef={ctaRef} disabled={!!busy || downloading} onClick={() => { void doDownload(); }}
-                onHold={isMultiRegion ? openRegions : undefined}
-                okHint={downloading ? undefined : isMultiRegion ? 'Download (hold: Regions)' : 'Download'}
+            ) : ctaDownload ? (
+              <GameActionButton variant="emphasized" focusRef={ctaRef} disabled={!!busy || downloading}
+                onClick={() => {
+                  const target = isMultiRegion && selVersion !== game.rom_id ? selVersion : undefined;
+                  void doDownload(target).then((ok) => { if (ok && isMultiRegion) void loadVersions(false); });
+                }}
+                okHint={downloading ? undefined : 'Download'}
                 progress={downloading ? (dlProg?.exact ?? dlPct ?? 0) : undefined}
                 label={downloading
                   ? (extracting ? `${dlProg?.message || 'Extracting…'}${dlPct != null ? ` ${padPct(dlPct)}%` : ''}`
@@ -2134,24 +2230,25 @@ export function GameDetailPage() {
                   : <FaDownload size={15} />} />
             ) : null}
             {/* Unpacking can't be stopped part-way, so the ✕ goes with the transfer. */}
-            {!isDownloaded && downloading && !extracting && (
+            {ctaDownload && downloading && !extracting && (
               <GameActionButton accent={cancelArm.armed ? undefined : 'danger'}
                 variant={cancelArm.armed ? 'danger' : 'surface'}
                 onClick={cancelArm.press} onBlurred={cancelArm.disarm}
                 okHint={cancelArm.armed ? 'Confirm cancel' : 'Cancel download'}
                 icon={<FaTimes size={14} />} />
             )}
-            {!isDownloaded ? null : !confirmDelete ? (
+            {ctaDownload && versionControls}
+            {ctaDownload ? null : !confirmDelete ? (
               <>
                 <GameActionButton variant="emphasized" focusRef={ctaRef} disabled={!!busy || noEmulator}
                   onClick={() => doLaunch()}
-                  onHold={isMultiRegion && !noEmulator ? openRegions : undefined}
-                  okHint={noEmulator ? undefined : `${resumable ? 'Resume' : 'Play'}${isMultiRegion ? ' (hold: Regions)' : ''}`}
+                  okHint={noEmulator ? undefined : resumable ? 'Resume' : 'Play'}
                   onFocused={() => setCtaFocused(true)} onBlurred={() => setCtaFocused(false)}
                   label={busy === 'launch' ? 'Launching…' : resumable ? 'Resume' : 'Play'}
                   icon={busy === 'launch'
                     ? <FaSync size={15} style={{ animation: 'spin 1s linear infinite' }} />
                     : <FaPlay size={14} style={{ marginLeft: '2px' }} />} />
+                {versionControls}
                 {noEmulator && ctaFocused && (
                   <span style={{ fontSize: '12px', color: V2.warning, maxWidth: '260px', lineHeight: 1.35 }}>
                     {gameStandalone

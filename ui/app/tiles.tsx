@@ -225,7 +225,7 @@ const pillSuccess = (dark: boolean) => (dark ? '#15803d' : V2.success);
 // (see desktop/src/host/host.css); Steam has its own emoji font, so on the
 // Deck the name simply doesn't resolve and the system ones take over. Only the
 // chips use this: emoji fonts carry digits and spaces too.
-const EMOJI_FONT = '"Ludo Flags", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+export const EMOJI_FONT = '"Ludo Flags", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
 
 function regionToEmoji(region: string): string {
   return REGION_EMOJI[(region || '').toLowerCase()] || region;
