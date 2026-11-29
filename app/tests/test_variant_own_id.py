@@ -92,3 +92,18 @@ async def test_variant_not_on_disk_stays_not_downloaded(b):
     r = await b.prepare_steam_launch(VARIANT)
     assert r.get('message') == 'Game not downloaded'
     b._retroarch.build_launch_command.assert_not_called()
+
+
+async def test_bare_launch_of_parent_runs_as_the_downloaded_variant(b):
+    # Only the variant is on disk, so the parent carries its path. A tile
+    # launch (no sibling id) must boot and sync it as the variant, or its
+    # saves land under the parent's name.
+    g = b._available_games[0]
+    g.update(is_downloaded=True, local_path=str(b._rom))
+    b._settings = mock.MagicMock()
+    b._settings.get.side_effect = lambda s, k, d=None: d
+    r = await b.launch_game(PARENT)
+    assert r['success'], r
+    synced = b._pre_launch_sync.call_args.args[0]
+    assert synced['rom_id'] == VARIANT and synced['name'] == 'Game (France)'
+    b._settings.set.assert_any_call('LastVersion', str(PARENT), str(VARIANT))

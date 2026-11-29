@@ -12317,6 +12317,17 @@ class LudoBackend:
                     pass
             if not g or not g.get('is_downloaded') or not g.get('local_path'):
                 return {'success': False, 'message': 'Game not downloaded'}
+            # A variant download marks the game downloaded with the variant's
+            # path as its own, so a bare launch (library tile) boots that file.
+            # Launch it as the variant, or its saves sync under the main
+            # version's name.
+            if not sibling_rom_id and g.get('rom_id') == rom_id:
+                for vid, v in self._variant_downloads(g).items():
+                    if vid != rom_id and str(v.get('local_path')) == str(g.get('local_path')):
+                        vg = self._variant_game(idx, rom_id, vid)
+                        if vg:
+                            g, effective_rom_id = vg, vid
+                        break
             if not self._retroarch:
                 return {'success': False, 'message': 'RetroArch not available'}
             self._refresh_local_path(g)
