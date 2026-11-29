@@ -17,6 +17,7 @@ import { _broadcastLibRefresh } from "./events";
 import { MdFlashOn } from "react-icons/md";
 import { _forceGamepadFocus } from "./shell";
 import { BiosDetailModal } from "./pages/bios";
+import { openGameMenu } from "./gameMenu";
 import { launchGameSmart, offerCoreInstall, cannotLaunch, runLaunch} from "./launch";
 import { askSaveConflict } from "./saveConflict";
 import { _emuStatus, standaloneFor } from "./emulator";
@@ -719,6 +720,24 @@ export const GameTile = memo(function GameTile({ game, onOpen, onActiveCover, fo
     if (confirmTimer.current) clearTimeout(confirmTimer.current);
     confirmTimer.current = setTimeout(() => setConfirmDelete(false), 3000);
   };
+  // Y: the game's menu. Delete lives there now (confirmed inside the panel),
+  // so a stray Y can no longer arm it straight from the grid.
+  const openMenu = () => openGameMenu({
+    romId: game.rom_id, name: game.name, platform: game.platform, hasCover: game.has_cover,
+    downloaded: dl,
+    primary: {
+      label: dl ? (resume ? 'Resume' : 'Play') : game.no_server_file ? 'No file' : 'Download',
+      disabled: !dl && (!!game.no_server_file || downloadBlocked),
+      run: primary,
+    },
+    onDetails: () => onOpen(game),
+    onRegions: isMultiRegion ? () => { void showRegionPicker(); } : undefined,
+    onDiscs: isMultiDisc && !isMultiRegion
+      ? () => openDiscPicker(game.rom_id, game.name, discs, discLast, setBusy, () => ensureDiscs(true))
+      : undefined,
+    // An orphan's local copy is the only one left: Details has room to say so.
+    onDelete: game.is_orphan ? undefined : () => { void doDelete(); },
+  });
   const primary = () => {
     if (dl) doLaunch();
     else if (game.no_server_file) toaster.toast({ title: 'No file', body: 'RomM has no file for this entry.' });
@@ -801,8 +820,8 @@ export const GameTile = memo(function GameTile({ game, onOpen, onActiveCover, fo
       onButtonUp={onBtnUp}
       onSecondaryButton={() => onOpen(game)}
       onSecondaryActionDescription="Details"
-      onOptionsButton={dl ? requestDelete : undefined}
-      onOptionsActionDescription={dl ? (confirmDelete ? 'Confirm delete' : 'Delete') : undefined}
+      onOptionsButton={openMenu}
+      onOptionsActionDescription="Options"
       onOKActionDescription={dl ? (isMultiRegion ? 'Launch (hold: Regions)' : isMultiDisc ? (discsAreRegion ? 'Launch (hold: Regions)' : 'Launch (hold: Discs)') : (resume ? 'Resume' : 'Launch')) : game.no_server_file ? 'No file' : isMultiRegion ? 'Download (hold: Regions)' : 'Download'}
       onFocus={() => { setFocused(true); activate(); ensureDiscs(); ensureSiblings(); scheduleDetailPrefetch(game.rom_id); if (index !== undefined) onFocusIdx?.(index); _tileFocusScrub(selfRef.current, game.name); }}
       onBlur={() => { setFocused(false); cancelDetailPrefetch(); }}

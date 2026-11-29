@@ -9169,7 +9169,7 @@ class LudoBackend:
                     entry = {
                         'rom_id': rid,
                         'name': r.get('name') or (local or {}).get('display_name') or (local or {}).get('name') or r.get('fs_name_no_ext') or 'Unknown',
-                        'platform': (local or {}).get('platform') or r.get('platform_name'),
+                        'platform': r.get('platform_display_name') or (local or {}).get('platform') or r.get('platform_name'),
                         'is_downloaded': is_downloaded,
                         'has_cover': bool(r.get('path_cover_small') or (local or {}).get('cover_path')),
                         'platform_slug': (local or {}).get('platform_slug') or r.get('platform_slug'),
@@ -9322,7 +9322,7 @@ class LudoBackend:
                     entry = {
                         'rom_id': rid,
                         'name': r.get('name') or (local or {}).get('display_name') or (local or {}).get('name') or r.get('fs_name_no_ext') or 'Unknown',
-                        'platform': (local or {}).get('platform') or r.get('platform_name'),
+                        'platform': r.get('platform_display_name') or (local or {}).get('platform') or r.get('platform_name'),
                         'is_downloaded': bool(local and local.get('is_downloaded')),
                         'has_cover': bool(r.get('path_cover_small') or (local or {}).get('cover_path')),
                         'platform_slug': (local or {}).get('platform_slug') or r.get('platform_slug'),

@@ -1909,8 +1909,8 @@ export function LibraryGroupsPage({ covered = false }: { covered?: boolean }) {
   // than onButtonDown: onButtonDown sees every press in the tree, so a Y press
   // on a home tile ran the tile's Delete AND opened the account menu over it
   // (and again over the delete confirmation). As an action handler this only
-  // runs when nothing focused claims Y — game tiles claim it while a game is
-  // downloaded; platform tiles don't, so their menu still opens from here.
+  // runs when nothing focused claims Y — game tiles always claim it (their own
+  // menu); platform tiles don't, so their menu still opens from here.
   const onOptions = () => {
     if (active === 'platforms' && focusedPlatform) focusedPlatform.open();
     else openUserMenu();

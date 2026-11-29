@@ -1,7 +1,7 @@
 import { Focusable, GamepadButton, ModalRoot, showModal, Navigation } from "@ludo/host";
 import { toaster } from "../toast";
 import { V2, DEVICE_COLORS, fmtBytes, fmtPlayTime, fmtReleaseDate, formatEta, formatSpeed } from "../theme";
-import { FaBan, FaWrench, FaChevronDown, FaChevronRight, FaBookmark, FaBoxOpen, FaCheckCircle, FaClock, FaClone, FaCloudUploadAlt, FaCopy, FaDownload, FaFolder, FaLayerGroup, FaPlay, FaPuzzlePiece, FaRedo, FaSync, FaTimes, FaTrash, FaUndo, FaUnlink, FaExclamationTriangle, FaExternalLinkAlt, FaLink, FaMicrochip, FaUsers, FaBook, FaImages, FaSteam} from "react-icons/fa";
+import { FaBan, FaWrench, FaChevronDown, FaChevronRight, FaBookmark, FaBoxOpen, FaCheckCircle, FaClock, FaClone, FaCloudUploadAlt, FaCopy, FaDownload, FaFolder, FaLayerGroup, FaPlay, FaPuzzlePiece, FaRedo, FaSync, FaTimes, FaTrash, FaUndo, FaUnlink, FaExclamationTriangle, FaExternalLinkAlt, FaLink, FaMicrochip, FaUsers, FaBook, FaImages, FaSteam, FaCheck, FaEllipsisH} from "react-icons/fa";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { V2Focus, V2_FOCUS_STYLE, v2Page } from "../focus";
 import { peekDetail, storeDetail } from "../detailcache";
@@ -26,6 +26,7 @@ import { useSaveActivityFor } from "../status";
 import { SwitchDlcModal, addOnLabel, fetchLabel, openUpdatePicker, runEdenChange, useFetchProgress } from "../switchAddOns";
 import { SwitchModPackagesSection } from "../switchModPackages";
 import { useGameSteamShortcut } from "../steamShortcut";
+import { openGameMenu } from "../gameMenu";
 // One game, in full: the hero art, the actions, and the four metadata tabs.
 //
 // The tabs are where most of this lives — overview, files, save data,
@@ -1835,6 +1836,23 @@ export function GameDetailPage() {
       setBusy, () => setDiscReload((n) => n + 1));
   };
 
+  // Y anywhere on the page (and the ⋯ button): the game's menu, the same one
+  // its library tile opens.
+  const openMenu = () => {
+    if (!game) return;
+    openGameMenu({
+      romId: game.rom_id, name: detail?.name || game.name, platform: game.platform,
+      hasCover: game.has_cover || !!detail?.has_cover, downloaded: isDownloaded,
+      primary: isDownloaded
+        ? { label: resumable ? 'Resume' : 'Play', disabled: noEmulator, run: () => doLaunch() }
+        : { label: detail?.no_server_file ? 'No file' : 'Download', disabled: !!detail?.no_server_file || downloading, run: () => { void doDownload(); } },
+      onRegions: isMultiRegion ? () => { void openRegions(); } : undefined,
+      onDiscs: isMultiDisc && !noEmulator ? openDiscMenu : undefined,
+      onDelete: () => { void doDelete(); },
+      deleteLabel: orphan ? 'Delete for good' : undefined,
+    });
+  };
+
   const doDelete = async () => {
     if (!game) return;
     setBusy('delete');
@@ -2013,7 +2031,8 @@ export function GameDetailPage() {
   const onBack = () => libBack(getLibGameOrigin());
 
   return v2Page(
-    <Focusable noFocusRing onButtonDown={onButtonDown} onCancelButton={onBack} style={{ padding: '20px 16px' }}>
+    <Focusable noFocusRing onButtonDown={onButtonDown} onCancelButton={onBack}
+      onOptionsButton={openMenu} onOptionsActionDescription="Options" style={{ padding: '20px 16px' }}>
       <Focusable noFocusRing flow-children="horizontal" style={{ display: 'flex', gap: '22px', alignItems: 'flex-start' }}>
         {/* Cover */}
         <div style={{ flex: '0 0 220px', maxWidth: '220px' }}>
@@ -2129,8 +2148,6 @@ export function GameDetailPage() {
                   onHold={isMultiRegion && !noEmulator ? openRegions : undefined}
                   okHint={noEmulator ? undefined : `${resumable ? 'Resume' : 'Play'}${isMultiRegion ? ' (hold: Regions)' : ''}`}
                   onFocused={() => setCtaFocused(true)} onBlurred={() => setCtaFocused(false)}
-                  onOptionsButton={isMultiDisc && !noEmulator ? openDiscMenu : undefined}
-                  optionsHint={isMultiDisc && !noEmulator}
                   label={busy === 'launch' ? 'Launching…' : resumable ? 'Resume' : 'Play'}
                   icon={busy === 'launch'
                     ? <FaSync size={15} style={{ animation: 'spin 1s linear infinite' }} />
@@ -2142,16 +2159,32 @@ export function GameDetailPage() {
                       : 'No emulator installed — install RetroArch from Home to play.'}
                   </span>
                 )}
+                {/* Labelled, so it says what it does and whether it's done:
+                    "Add to Steam", then "In Steam" with a check once added. */}
                 {steamShortcut.supported && (
                   <GameActionButton variant="surface" disabled={steamShortcut.busy}
                     onClick={steamShortcut.toggle}
                     okHint={steamShortcut.installed ? 'Remove from Steam' : 'Add to Steam'}
+                    label={steamShortcut.busy
+                      ? (steamShortcut.installed ? 'Removing…' : 'Adding…')
+                      : steamShortcut.installed ? 'In Steam' : 'Add to Steam'}
                     icon={steamShortcut.busy
                       ? <FaSync size={15} style={{ animation: 'spin 1s linear infinite' }} />
-                      : <FaSteam size={16} style={{ color: steamShortcut.installed ? V2.brandHover : undefined }} />} />
+                      : <span style={{ position: 'relative', display: 'inline-flex', marginRight: steamShortcut.installed ? '3px' : 0 }}>
+                          <FaSteam size={17} />
+                          {steamShortcut.installed && (
+                            <span style={{
+                              position: 'absolute', right: '-5px', bottom: '-4px', width: '12px', height: '12px',
+                              borderRadius: '50%', background: V2.success, color: '#0b0b12',
+                              display: 'grid', placeItems: 'center', boxShadow: '0 0 0 2px rgba(20,20,30,0.9)',
+                            }}><FaCheck size={7} /></span>
+                          )}
+                        </span>} />
                 )}
                 <GameActionButton variant="surface" accent="danger" onClick={() => setConfirmDelete(true)} okHint="Delete"
                   icon={<FaTrash size={15} />} />
+                <GameActionButton variant="surface" onClick={openMenu} okHint="Options"
+                  icon={<FaEllipsisH size={15} />} />
                 {/* Sits beside Play rather than replacing it: a save going up
                     doesn't stop you launching again, and swapping the CTA out
                     from under a waiting thumb would. */}
