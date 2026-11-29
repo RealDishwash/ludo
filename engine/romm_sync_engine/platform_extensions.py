@@ -62,7 +62,7 @@ EXTENSIONS = {
     'mame': frozenset(['7z', 'chd', 'zip']),
     'megaduck': frozenset(['7z', 'bin', 'duck', 'zip']),
     'model2': frozenset(['7z', 'zip']),
-    'model3': frozenset(['7z', 'zip']),
+    'model3': frozenset(['7z', 'chd', 'zip']),
     'msx': frozenset(['7z', 'cas', 'dsk', 'fdi', 'mx1', 'mx2', 'rom', 'zip']),
     'msx2': frozenset(['7z', 'cas', 'dsk', 'fdi', 'mx1', 'mx2', 'rom', 'zip']),
     'n3ds': frozenset(['3ds', '3dsx', '7z', 'app', 'bcci', 'bcia', 'bcxi', 'cci', 'cia', 'cxi', 'z3ds', 'z3dsx', 'zcci', 'zcia', 'zcxi', 'zip']),

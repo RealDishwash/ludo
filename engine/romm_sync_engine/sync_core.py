@@ -888,6 +888,7 @@ class GameDataCache:
             'naomi2': 'Sega Naomi 2',
             'atomiswave': 'Atomiswave',
             'stv': 'Sega ST-V',
+            'model3': 'Sega Model 3',
             'neogeo': 'Neo Geo',
             'neogeoaes': 'Neo Geo AES',
             'neogeomvs': 'Neo Geo MVS',
@@ -2579,7 +2580,7 @@ def _extract_archive(archive_path, dest_dir, on_progress=None):
 ARCADE_SLUGS = ('arcade', 'mame', 'mame-advmame', 'hbmame', 'fbneo', 'fba', 'fbalpha',
                 'neogeo', 'neogeoaes', 'neogeomvs', 'neo-geo-aes', 'neo-geo-mvs',
                 'cps1', 'cps2', 'cps3',
-                'naomi', 'naomi2', 'naomigd', 'atomiswave', 'stv')
+                'naomi', 'naomi2', 'naomigd', 'atomiswave', 'stv', 'model3')
 
 
 def arcade_romset_stays_zipped(platform_slug, member_names):
@@ -9438,6 +9439,8 @@ class RetroArchInterface:
             'naomi': ['flycast'],
             'atomiswave': ['flycast'],
             'st-v': ['kronos'],
+            'model 3': ['supermodel'],
+            'model3': ['supermodel'],
             'neo geo': ['fbneo', 'mame', 'fbalpha'],
             'neo geo cd': ['neocd', 'fbneo'],
             'neo geo pocket': ['beetle_ngp', 'mednafen_ngp'],
@@ -11051,6 +11054,7 @@ class RetroArchInterface:
             'fba': 'fbalpha',
             'naomi': 'flycast',
             'atomiswave': 'flycast',
+            'model3': 'supermodel',
             'atari2600': 'stella',
         }
         return platform_to_core_map.get(platform_slug.lower(), platform_slug)
