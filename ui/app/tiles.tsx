@@ -414,7 +414,8 @@ export const GameTile = memo(function GameTile({ game, onOpen, onActiveCover, fo
   const uriRef = useRef<string | null>(null);
   const [focused, setFocused] = useState(false);
   const [iconDark, setIconDark] = useState(false);
-  const [dl, setDl] = useState(!!game.is_downloaded);
+  // _dlSucceeded: a list loaded before this session's download still says no.
+  const [dl, setDl] = useState(!!game.is_downloaded || _dlSucceeded.has(game.rom_id));
   const [busy, setBusy] = useState<null | 'download' | 'delete' | 'launch'>(null);
   const [activeDlRomId, setActiveDlRomId] = useState<number>(game.rom_id);
   const dlProgress = useDownloadProgress(activeDlRomId, busy === 'download');

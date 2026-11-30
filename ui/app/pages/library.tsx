@@ -290,7 +290,11 @@ export function SearchPanel({ onOpen, onBg, visible }: { onOpen: (g: LibGame) =>
       catch { if (alive) setResults([]); }
       finally { if (alive) setLoading(false); }
     }, 250);
-    return () => { alive = false; clearTimeout(t); };
+    // A download or delete elsewhere (the details page) changes what the
+    // results say: search again so their tiles don't keep the old state.
+    const again = () => { void searchGames(q).then((r) => { if (alive && r?.success) setResults(r.games || []); }).catch(() => {}); };
+    _libRefreshListeners.add(again);
+    return () => { alive = false; clearTimeout(t); _libRefreshListeners.delete(again); };
   }, [q]);
 
   const backId = returnFocusRomId();
