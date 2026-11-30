@@ -95,6 +95,16 @@ export function useVirtualGrid(count: number, resetKey: unknown, returnIndex = -
     segments.push({ start: from * layout.columns, end: Math.min(count, to * layout.columns), before: from > previous ? (from - previous) * layout.pitch - 18 : 0 });
     previous = to;
   }
+  // Focus back on the first row returns the page to the top, so whatever sits
+  // above the grid (search field, group header) shows again. Steam's focus
+  // engine only scrolls the tile itself into view, which left it cut off.
+  const onFocus = useCallback((index: number) => {
+    setFocused(index);
+    if (index >= metrics.current.columns) return;
+    const scroller = ref.current?.closest('.romm-ui') as HTMLElement | null;
+    if (!scroller || scroller.scrollTop <= 0) return;
+    requestAnimationFrame(() => { try { scroller.scrollTo({ top: 0, behavior: 'smooth' }); } catch { scroller.scrollTop = 0; } });
+  }, []);
   return { ref, segments, after: previous < rows ? (rows - previous) * layout.pitch - 18 : 0,
-    onFocus: setFocused, scrollToIndex, navigate, update };
+    onFocus, scrollToIndex, navigate, update };
 }

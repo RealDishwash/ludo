@@ -335,8 +335,10 @@ export function SearchPanel({ onOpen, onBg, visible }: { onOpen: (g: LibGame) =>
     return () => timers.forEach(clearTimeout);
   }, [visible]);
 
+  // 14px + the 8px the page leaves under the header = 22px above the field,
+  // matching the 16px margin + 6px grid padding below it.
   return (
-    <div style={{ padding: '16px 16px 0' }}>
+    <div style={{ padding: '14px 16px 0' }}>
       <div style={{ maxWidth: '520px', margin: '0 auto 16px' }}>
         {/* Unmounted while the tab is hidden: the wrapper Focusable AND the
             TextField's DialogInput otherwise linger in Steam's nav tree as 0×0

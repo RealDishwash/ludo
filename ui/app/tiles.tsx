@@ -822,7 +822,7 @@ export const GameTile = memo(function GameTile({ game, onOpen, onActiveCover, fo
       onSecondaryActionDescription="Details"
       onOptionsButton={openMenu}
       onOptionsActionDescription="Options"
-      onOKActionDescription={dl ? (isMultiRegion ? 'Launch (hold: Regions)' : isMultiDisc ? (discsAreRegion ? 'Launch (hold: Regions)' : 'Launch (hold: Discs)') : (resume ? 'Resume' : 'Launch')) : game.no_server_file ? 'No file' : isMultiRegion ? 'Download (hold: Regions)' : 'Download'}
+      onOKActionDescription={dl ? (resume ? 'Resume' : 'Launch') : game.no_server_file ? 'No file' : 'Download'}
       onFocus={() => { setFocused(true); activate(); ensureDiscs(); ensureSiblings(); scheduleDetailPrefetch(game.rom_id); if (index !== undefined) onFocusIdx?.(index); _tileFocusScrub(selfRef.current, game.name); }}
       onBlur={() => { setFocused(false); cancelDetailPrefetch(); }}
       onMouseEnter={() => { setFocused(true); activate(); ensureDiscs(); ensureSiblings(); }}
