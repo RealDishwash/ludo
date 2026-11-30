@@ -178,8 +178,13 @@ sentence per item, usually under ten words, no internals. The shape:
   If it doesn't change what a user can do or fix something they hit, it
   isn't worth a line.
 - Drop any section with nothing in it.
-- End a line with its issue number, e.g. "(#36)", when it fixes or answers a
-  GitHub issue. GitHub links it, and the reporter can see their fix shipped.
+- End a line with the issue and the PR behind it, e.g. "(#36, #40)": the
+  issue it fixes or answers, and the pull request that made the change.
+  GitHub links both, and the reporter can see their fix shipped. Changes
+  committed straight to dev have no PR; list the issue alone, or nothing.
+  Find them with `gh pr list --state merged --search "merged:>DATE"` and
+  `gh issue list --state closed --search "closed:>DATE"`, DATE being the
+  previous tag's date.
 - Never repeat an earlier release's notes. Each release lists only its own
   changes; the update panel shows every release a user skipped.
 - For a platform on the desktop only (or the Deck only), start the line with
