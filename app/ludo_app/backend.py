@@ -5200,6 +5200,22 @@ class LudoBackend:
             # The banner's teaser: the month's play time and most played game.
             r = play_stats.month_recap(rows, games, month)
             top = [{'rom_id': t['rom_id'], 'name': t['name'], 'ms': t['ms']} for t in r.get('top_games') or []]
+            # Names come from the local library, which lacks games on platforms
+            # this device doesn't sync: ask RomM for those few.
+            client = self._romm_client
+            if client and client.authenticated:
+                def fetch_name(rid):
+                    resp = client.session.get(urljoin(client.base_url, f'/api/roms/{rid}'), timeout=10)
+                    if resp.status_code != 200:
+                        return ''
+                    d = resp.json()
+                    return d.get('name') or d.get('fs_name_no_ext') or ''
+                for t in top:
+                    if not t['name']:
+                        try:
+                            t['name'] = await self._client_rpc_io(client, fetch_name, t['rom_id']) or ''
+                        except Exception:
+                            pass
             return {'success': True, 'month': month, 'total_ms': r['total_ms'],
                     'sessions': r['sessions'], 'days_played': r['days_played'],
                     'longest_ms': r['longest_ms'], 'games': len(top) + r['other_games'],

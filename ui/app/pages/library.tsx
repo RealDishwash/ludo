@@ -561,7 +561,7 @@ function RecapBannerStrip({ r, name, open, done }: BannerProps) {
   return (
     <div style={{ padding: '4px 20px 12px' }}>
       <div style={{
-        position: 'relative', overflow: 'hidden', display: 'flex', alignItems: 'center', gap: '16px',
+        position: 'relative', overflow: 'clip', display: 'flex', alignItems: 'center', gap: '16px',
         padding: '14px 16px', borderRadius: V2.radiusCard, border: `1px solid ${V2.border}`,
         background: `linear-gradient(100deg, ${V2.brand}40, ${V2.surface} 55%)`,
       }}>
@@ -582,7 +582,7 @@ function RecapBannerStrip({ r, name, open, done }: BannerProps) {
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px', marginTop: '2px' }}>
             <span style={{ fontSize: '24px', fontWeight: 800 }}>{fmtPlayTime(r.total_ms)}</span>
             <span style={{ fontSize: '13px', color: V2.fgMuted }}>
-              {plural(r.sessions, 'session')} · {plural(r.games, 'game')}{top ? ` · mostly ${top.name}` : ''}
+              {plural(r.sessions, 'session')} · {plural(r.games, 'game')}{top?.name ? ` · mostly ${top.name}` : ''}
             </span>
           </div>
         </div>
