@@ -858,6 +858,10 @@ function useSmoothNumber(target: number | null, active: boolean): number {
   return Math.round(val);
 }
 
+// Each game's default version as RomM last said, so the bookmark opens lit
+// instead of waiting on the server round-trip every time.
+const _defaultVersionCache = new Map<number, number>();
+
 export function MetadataTab({ detail, onRefresh }: { detail: any; onRefresh?: () => Promise<void> }) {
   const [refreshing, setRefreshing] = useState(false);
   const refresh = async () => {
@@ -1838,7 +1842,8 @@ export function GameDetailPage() {
   // Tags animate only after the user picks a version, not on the first paint.
   const tagsPicked = useRef(false);
   const [onDiskIds, setOnDiskIds] = useState<Set<number> | null>(null);
-  const [defaultVersion, setDefaultVersionId] = useState<number>(0);
+  const [defaultVersion, setDefaultVersionIdRaw] = useState<number>(() => (game ? _defaultVersionCache.get(game.rom_id) ?? 0 : 0));
+  const setDefaultVersionId = (id: number) => { if (game) _defaultVersionCache.set(game.rom_id, id); setDefaultVersionIdRaw(id); };
   const [versionsOpen, setVersionsOpen] = useState(false);
   const loadVersions = async (pickLast: boolean) => {
     if (!game || !isMultiRegion) return;
@@ -1851,10 +1856,11 @@ export function GameDetailPage() {
     } catch { /* stays on the game itself */ }
   };
   useEffect(() => {
-    setSelVersion(game?.rom_id ?? -1); setOnDiskIds(null); setDefaultVersionId(0);
+    setSelVersion(game?.rom_id ?? -1); setOnDiskIds(null); setDefaultVersionIdRaw(game ? _defaultVersionCache.get(game.rom_id) ?? 0 : 0);
     if (!game || !isMultiRegion) return;
     void loadVersions(true);
-    getDefaultVersion(game.rom_id).then((r: any) => { if (r?.success) setDefaultVersionId(r.default_id || 0); }).catch(() => { });
+    const rid = game.rom_id;
+    getDefaultVersion(rid).then((r: any) => { if (r?.success) { _defaultVersionCache.set(rid, r.default_id || 0); setDefaultVersionIdRaw(r.default_id || 0); } }).catch(() => { });
   }, [game?.rom_id]);
   const selOnDisk = onDiskIds ? onDiskIds.has(selVersion) : isDownloaded;
   // With versions, the buttons follow the one picked: Play when it is here,
@@ -1881,6 +1887,12 @@ export function GameDetailPage() {
   const metaDetail = !game || selVersion === game.rom_id ? detail
     : selDetail && selDetail.rom_id === selVersion ? selDetail : detail;
   const isDefault = !!defaultVersion && defaultVersion === selVersion;
+  // Slide the bookmark in when it changes after the page opened, not on open.
+  const firstDefault = useRef<boolean | null>(null);
+  if (firstDefault.current === null) firstDefault.current = isDefault;
+  const defaultSwapped = useRef(false);
+  if (isDefault !== firstDefault.current) defaultSwapped.current = true;
+  useEffect(() => { firstDefault.current = null; defaultSwapped.current = false; }, [game?.rom_id]);
   const toggleDefault = async () => {
     const id = selVersion, on = !isDefault;
     const r = await setDefaultVersion(id, on).catch((e: any) => ({ success: false, message: String(e) }));
@@ -1900,7 +1912,8 @@ export function GameDetailPage() {
       <span style={{ display: 'inline-flex', opacity: versionsOpen ? 0 : 1, pointerEvents: versionsOpen ? 'none' : undefined, transition: 'opacity 0.15s' }}>
         <GameActionButton variant="surface" onClick={() => { void toggleDefault(); }}
           okHint={isDefault ? 'Unset default version' : 'Set as default version'}
-          icon={<Mdi d={isDefault ? MDI.bookmark : MDI.bookmarkOutline} size={18} color={isDefault ? V2.brandHover : undefined} />} />
+          icon={<span key={String(isDefault)} style={{ display: 'inline-flex', animation: defaultSwapped.current ? 'ctaSwap 0.28s ease-out' : undefined }}>
+            <Mdi d={isDefault ? MDI.bookmark : MDI.bookmarkOutline} size={18} color={isDefault ? V2.brandHover : undefined} /></span>} />
       </span>
     </>
   ) : null;
