@@ -84,12 +84,18 @@ def main():
           'still no "fields"' if 'fields' not in roms else 'NEW: "fields" exists',
           'if new, rows could shrink and LIBRARY_PAGE_SIZE could grow')
 
-    states = params_of(spec, '/api/states', 'post')
-    ignored = {'slot', 'device_id', 'autocleanup'} & (states or set())
-    check('/api/states POST ignores slot/device_id/autocleanup', '5.3.0',
-          states is not None and not ignored,
-          f'params: {sorted(states or [])}',
-          'if any now exist, Ludo\'s state uploads start using them: retest state sync')
+    # 5.5 added device_id (stored as origin_device_id, live-verified
+    # 2026-12-01); slot and autocleanup are still saves-only, and GET
+    # /api/states still ignores device_id.
+    states = params_of(spec, '/api/states', 'post') or set()
+    check('/api/states POST takes device_id, not slot/autocleanup', '5.5.0-beta.1',
+          'device_id' in states and not {'slot', 'autocleanup'} & states,
+          f'params: {sorted(states)}',
+          'slot/autocleanup would let Ludo stop states growing without bound: retest state sync')
+    st_get = params_of(spec, '/api/states', 'get') or set()
+    check('/api/states GET does not filter by device_id', '5.5.0-beta.1',
+          'device_id' not in st_get, f'params: {sorted(st_get)}',
+          'a device filter would let Ludo ask only for its own states')
 
     saves = params_of(spec, '/api/saves', 'post') or set()
     check('/api/saves POST takes slot, device_id, autocleanup', '5.3.0',
