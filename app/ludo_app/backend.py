@@ -11,6 +11,7 @@ updater pulls, where downloads may land — arrives through HostProfile rather
 than being read from the environment or patched onto module globals.
 """
 import asyncio
+import contextvars
 import base64
 import glob
 import hashlib
@@ -44,6 +45,7 @@ from .release_token import release_token
 from romm_sync_engine import paths as _paths  # noqa: E402
 from romm_sync_engine import events as _events  # noqa: E402
 from romm_sync_engine import profiles as _profiles  # noqa: E402
+from romm_sync_engine import structured_log as _slog  # noqa: E402
 from romm_sync_engine.platform_extensions import extensions_for  # noqa: E402
 _paths.set_app_id("ludo")
 _paths.set_client_name("Ludo")
@@ -137,6 +139,8 @@ def _record_activity(kind, title, detail='', rom_id=None, action=None):
 # ---------------------------------------------------------------------------
 log_file = CONFIG_DIR / 'debug.log'
 log_file.parent.mkdir(parents=True, exist_ok=True)
+# Same lines as JSON, for scripts (debug_log_tail, ludo-ctl blog). Same cap.
+json_log_file = CONFIG_DIR / 'debug.jsonl'
 
 # Was 'decky_debug.log' back when this only ran as a Decky plugin. Carry an
 # existing log over rather than orphaning it beside the new one, so a user who
@@ -370,9 +374,22 @@ def _make_log_handler():
     return handler
 
 
+def _make_json_log_handler():
+    handler = logging.handlers.RotatingFileHandler(
+        str(json_log_file), maxBytes=LOG_MAX_BYTES, backupCount=LOG_BACKUP_COUNT,
+        encoding='utf-8')
+    handler.setLevel(logging.DEBUG)
+    handler.setFormatter(_slog.JsonLineFormatter())
+    return handler
+
+
+_json_handler = None
+
 if logging_enabled:
     _file_handler = _make_log_handler()
     _root_logger.addHandler(_file_handler)
+    _json_handler = _make_json_log_handler()
+    _root_logger.addHandler(_json_handler)
     _root_logger.setLevel(logging.DEBUG)
 
 # Suppress noisy third-party loggers
@@ -1180,7 +1197,8 @@ class LudoBackend:
         with self._rpc_jobs_lock:
             if self._rpc_closed:
                 raise RuntimeError('Ludo backend is unloading')
-            future = self._rpc_executor.submit(run)
+            # copy_context: log lines from the worker keep the RPC's tag.
+            future = self._rpc_executor.submit(contextvars.copy_context().run, run)
             self._rpc_jobs[future] = work
         def finished(done):
             with self._rpc_jobs_lock:
@@ -4352,6 +4370,78 @@ class LudoBackend:
             logging.error(f"delete_collection_roms error: {e}", exc_info=True)
             return False
 
+    # ── Debug surface (ludo-ctl dump / blog) ─────────────────────────────────
+    # Read-only. Secrets never leave: settings values whose key looks like a
+    # credential are replaced, and get_config already omits the password.
+    _SECRET_KEY = re.compile(r'pass|token|secret|key|cookie|auth', re.I)
+
+    async def debug_dump_state(self):
+        """One snapshot of what the backend believes, for bug reports and scripts."""
+        out = {'time': time.strftime('%Y-%m-%dT%H:%M:%S'), 'pid': os.getpid()}
+
+        async def part(name, fn):
+            try:
+                v = fn()
+                out[name] = await v if asyncio.iscoroutine(v) else v
+            except Exception as e:  # one broken part must not hide the rest
+                out[name] = {'error': f'{type(e).__name__}: {e}'}
+
+        await part('config', self.get_config)
+        await part('status', lambda: self.get_service_status(lite=True))
+        await part('connection', lambda: {
+            'online_latch': self._online,
+            'device_online': getattr(self, '_device_online', None),
+            'connection_attempted': getattr(self, '_connection_attempted', None),
+            'authenticated': bool(self._romm_client and self._romm_client.authenticated),
+            'retry_thread_alive': bool(self._retry_thread and self._retry_thread.is_alive()),
+        })
+        await part('settings', self._debug_settings_redacted)
+        await part('files', self._debug_config_files)
+        for name in ('profiles.json', 'save_channels.json', 'activity.json'):
+            await part(name, lambda n=name: self._debug_read_json(CONFIG_DIR / n))
+        await part('threads', lambda: sorted(t.name for t in threading.enumerate()))
+        await part('tasks', lambda: sorted(
+            (t.get_name() for t in asyncio.all_tasks() if not t.done()), key=str))
+        return out
+
+    def _debug_settings_redacted(self):
+        import configparser
+        cp = configparser.ConfigParser(interpolation=None)
+        cp.read(CONFIG_DIR / 'settings.ini')
+        return {sec: {k: ('<redacted>' if v and self._SECRET_KEY.search(k) else v)
+                      for k, v in cp.items(sec)} for sec in cp.sections()}
+
+    def _debug_config_files(self):
+        rows = []
+        for p in sorted(CONFIG_DIR.iterdir()):
+            try:
+                st = p.stat()
+                rows.append({'name': p.name + ('/' if p.is_dir() else ''),
+                             'bytes': st.st_size,
+                             'modified': time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(st.st_mtime))})
+            except OSError:
+                continue
+        return rows
+
+    def _debug_read_json(self, path):
+        def scrub(v):
+            if isinstance(v, dict):
+                return {k: ('<redacted>' if self._SECRET_KEY.search(str(k)) else scrub(x)) for k, x in v.items()}
+            if isinstance(v, list):
+                return [scrub(x) for x in v]
+            return v
+        if not path.exists():
+            return None
+        return scrub(json.loads(path.read_text(encoding='utf-8')))
+
+    async def debug_log_tail(self, opts=None):
+        """Recent structured log lines. opts: since (epoch s), limit, area, rpc, level, grep."""
+        o = opts or {}
+        return _slog.tail(json_log_file, backup=str(json_log_file) + '.1',
+                          since=float(o.get('since') or 0), limit=int(o.get('limit') or 500),
+                          area=o.get('area'), rpc=o.get('rpc'), level=o.get('level'),
+                          grep=o.get('grep'))
+
     async def get_config(self):
         """Get current RomM configuration (never returns the raw password)."""
         try:
@@ -7100,12 +7190,15 @@ class LudoBackend:
             result = save_decky_settings(settings)
 
             if result:
-                global _file_handler
+                global _file_handler, _json_handler
                 root = logging.getLogger()
                 if enabled:
                     if _file_handler is None:
                         _file_handler = _make_log_handler()
                         root.addHandler(_file_handler)
+                    if _json_handler is None:
+                        _json_handler = _make_json_log_handler()
+                        root.addHandler(_json_handler)
                     root.setLevel(logging.DEBUG)
                     logging.info("Logging enabled")
                 else:
@@ -7114,6 +7207,10 @@ class LudoBackend:
                         root.removeHandler(_file_handler)
                         _file_handler.close()
                         _file_handler = None
+                    if _json_handler is not None:
+                        root.removeHandler(_json_handler)
+                        _json_handler.close()
+                        _json_handler = None
 
             return result
         except Exception as e:

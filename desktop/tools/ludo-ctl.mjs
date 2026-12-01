@@ -13,6 +13,9 @@
 //   ludo-ctl call get_config          call a backend method; args parsed as JSON
 //   ludo-ctl fake sync_status '{"hang":true}' | fake | unfake [method]
 //   ludo-ctl logs [seconds]           captured console output (default 60s)
+//   ludo-ctl blog [seconds] [--area BIOS] [--rpc get_config] [--level warning] [--grep text]
+//                                     backend's structured log (debug.jsonl)
+//   ludo-ctl dump                     backend state snapshot (secrets redacted)
 //   ludo-ctl served ui/app/tiles.tsx "some new line"   stale-HMR check
 //   ludo-ctl eval 'document.title'    anything else
 //   ludo-ctl reload
@@ -30,6 +33,7 @@ for (let i = 0; i < argv.length; i++) {
   if (a === "--port") opt.port = argv[++i];
   else if (a === "--host") opt.host = argv[++i];
   else if (a === "--json") opt.json = true;
+  else if (["--area", "--rpc", "--level", "--grep", "--limit"].includes(a)) opt[a.slice(2)] = argv[++i];
   else rest.push(a);
 }
 const [cmd, ...args] = rest;
@@ -156,6 +160,20 @@ try {
       opt.json ? out(lines) : lines.forEach((l) => console.log(`${new Date(l.at).toISOString().slice(11, 23)} ${l.level.padEnd(9)} ${l.msg}`));
       break;
     }
+    case "blog": {
+      const since = Date.now() / 1000 - Number(args[0] ?? 300);
+      const rows = await ludo(cdp, "call", "debug_log_tail", {
+        since, limit: Number(opt.limit ?? 500), area: opt.area, rpc: opt.rpc, level: opt.level, grep: opt.grep,
+      });
+      if (opt.json) { out(rows); break; }
+      for (const r of rows) {
+        const tag = [r.area && `[${r.area}]`, r.rpc && `<${r.rpc}#${r.call}>`].filter(Boolean).join(" ");
+        console.log(`${(r.time ?? "").slice(11)} ${(r.level ?? "").padEnd(7)} ${tag ? tag + " " : ""}${r.msg}`);
+        if (r.exc) console.log(r.exc.replace(/^/gm, "    "));
+      }
+      break;
+    }
+    case "dump": out(await ludo(cdp, "call", "debug_dump_state")); break;
     case "served": {
       const r = await ludo(cdp, "served", args[0], args.slice(1).join(" "));
       out(r);

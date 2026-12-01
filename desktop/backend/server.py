@@ -39,6 +39,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 # in as LUDO_PROFILE (the shell's --profile); otherwise the Steam account that
 # launched the app picks its own profile (see romm_sync_engine.profiles).
 from romm_sync_engine import paths as _paths, profiles as _profiles  # noqa: E402
+from romm_sync_engine import structured_log as _slog  # noqa: E402
 _paths.set_app_id("ludo")
 _paths.set_library_dir_name("Ludo")
 _profiles.launch = _profiles.resolve(os.environ.get("LUDO_PROFILE") or None)
@@ -207,7 +208,9 @@ class Engine:
         with self._state_lock:
             if self._stopping or self.loop.is_closed():
                 raise RuntimeError('Ludo backend is stopping')
-            fut = asyncio.run_coroutine_threadsafe(fn(*args), self.loop)
+            # Tagged so every log line it causes names the call (debug.jsonl).
+            fut = asyncio.run_coroutine_threadsafe(
+                _slog.wrap_rpc(method, fn(*args)), self.loop)
         return fut.result()
 
     async def _shutdown(self):
