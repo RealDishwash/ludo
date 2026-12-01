@@ -164,7 +164,13 @@ describe("rendering with a populated library", { skip: SKIP }, () => {
         // Where the row sits on screen, frame by frame: a page that rebuilds at
         // the top and then scrolls, or fills in above the row, makes it move.
         window.__rowY = [];
+        // Until Back takes effect the Emulators page itself is still up, and on
+        // a loaded machine the sampler gets a tick in first: that page's own
+        // "Emulators…" block is not the Settings row. Hold one of its controls
+        // and only sample once it is gone.
+        const leaving = document.activeElement;
         setInterval(() => {
+          if (leaving?.isConnected) return;
           const row = [...document.querySelectorAll(".desk-focusable[tabindex]")]
             .find((e) => (e.innerText || "").trim().startsWith("Emulators") && e.getBoundingClientRect().width < window.innerWidth);
           if (row) window.__rowY.push(Math.round(row.getBoundingClientRect().top));
