@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: '24'
           cache: npm
           cache-dependency-path: desktop/package-lock.json
 
@@ -102,7 +102,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: '24'
           cache: npm
           cache-dependency-path: desktop/package-lock.json
 
@@ -142,7 +142,7 @@ jobs:
           version: 10             # same major release.yml builds with
       - uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: '24'
           cache: pnpm
           cache-dependency-path: decky_plugin/pnpm-lock.yaml
 
