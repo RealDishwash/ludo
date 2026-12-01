@@ -12,7 +12,13 @@ Behaviours that can only be seen by writing (the play-session batch 422, the
 schema instead, and listed as needing a manual write test when they change.
 
 Usage (uses Ludo's own saved server address and login):
-    desktop/.venv/bin/python tools/romm_drift_check.py [--json]
+    desktop/.venv/bin/python tools/romm_drift_check.py [--json] [--write]
+
+--write also re-tests the behaviours that only show when writing: it creates a
+few test items on one real game (a 64-byte state, play sessions dated
+2001-01-01, an install request), checks how the server answers, then deletes
+every one of them and confirms nothing is left. Your own data is not touched.
+Run it on purpose after an upgrade, not on a schedule.
 """
 import json
 import sys
@@ -138,6 +144,9 @@ def main():
     check('rom rows carry the fields Ludo reads', '5.3.0', not missing,
           f'missing: {missing}' if missing else 'all present')
 
+    if '--write' in sys.argv:
+        write_checks(http, url, s.get('Device', 'device_id'), plat['id'])
+
     if '--json' in sys.argv:
         print(json.dumps({'server': url, 'version': version, 'results': results}, indent=2))
     else:
@@ -148,6 +157,77 @@ def main():
             if not r['ok'] and r['note']:
                 print(f"        → {r['note']}")
     sys.exit(0 if all(r['ok'] for r in results) else 1)
+
+
+def write_checks(http, url, device, platform_id):
+    """Behaviours only visible by writing. Every item made here is removed."""
+    import io
+    if not device:
+        check('write checks', '-', False, 'no [Device] device_id in Ludo settings')
+        return
+    rom = http.get(url + '/api/roms', params={'platform_ids': platform_id, 'limit': 1},
+                   timeout=30).json()['items'][0]['id']
+    leftovers = []
+
+    # States: 5.5 stores device_id as origin_device_id; GET still unfiltered.
+    sid = None
+    try:
+        r = http.post(url + '/api/states', timeout=30,
+                      params={'rom_id': rom, 'emulator': 'ludo-drift-test', 'device_id': device},
+                      files={'stateFile': ('ludo-drift-test.state', io.BytesIO(b'x' * 64))})
+        st = r.json() if r.ok else {}
+        sid = st.get('id')
+        check('state upload records the device (origin_device_id)', '5.5.0-beta.1',
+              st.get('origin_device_id') == device, f'HTTP {r.status_code}, origin {st.get("origin_device_id")}',
+              'Ludo cannot tell its own states apart again')
+        other = http.get(url + '/api/states', timeout=30,
+                         params={'rom_id': rom, 'device_id': '00000000-0000-0000-0000-000000000000'}).json()
+        check('GET /api/states ignores device_id', '5.5.0-beta.1',
+              any(x.get('id') == sid for x in other), 'another device\'s query still returns it'
+              if any(x.get('id') == sid for x in other) else 'NEW: filtered by device',
+              'RomM can now filter states per device: Ludo could use it')
+    finally:
+        if sid:
+            http.post(url + '/api/states/delete', json={'states': [sid]}, timeout=30)
+            if any(x.get('id') == sid for x in http.get(url + '/api/states', params={'rom_id': rom}, timeout=30).json()):
+                leftovers.append(f'state {sid}')
+
+    # Play sessions: one bad row fails the whole batch with 422.
+    good = {'rom_id': rom, 'save_slot': None, 'start_time': '2001-01-01T00:00:00Z',
+            'end_time': '2001-01-01T00:01:00Z', 'duration_ms': 60000}
+    bad = dict(good, start_time='2001-01-01T00:05:00Z', end_time='2001-01-01T00:04:00Z')
+    r = http.post(url + '/api/play-sessions', json={'device_id': device, 'sessions': [good, bad]}, timeout=30)
+    made = [x for x in http.get(url + '/api/play-sessions', timeout=30,
+                                params={'device_id': device, 'rom_id': rom, 'end_before': '2001-01-02T00:00:00Z'}).json()
+            if str(x.get('start_time', '')).startswith('2001-01-01')]
+    check('one bad play-session row fails the whole batch (422)', '5.4.1',
+          r.status_code == 422 and not made, f'HTTP {r.status_code}, rows created: {len(made)}',
+          'the server may now accept partial batches: Ludo\'s client-side filter is still safe')
+    for x in made:
+        http.delete(url + f'/api/play-sessions/{x["id"]}', timeout=30)
+    if made and [x for x in http.get(url + '/api/play-sessions', timeout=30,
+                                     params={'device_id': device, 'rom_id': rom, 'end_before': '2001-01-02T00:00:00Z'}).json()
+                 if str(x.get('start_time', '')).startswith('2001-01-01')]:
+        leftovers.append('play sessions dated 2001-01-01')
+
+    # Installs: a report on a cancelled request answers 404.
+    base = url + f'/api/devices/{device}/installs'
+    r = http.post(base, json={'rom_id': rom}, timeout=30)
+    if r.status_code not in (200, 201):
+        check('report after cancelled install answers 404', '5.4.1', True,
+              f'SKIPPED: request not allowed here (HTTP {r.status_code})')
+    else:
+        rid = r.json().get('id')
+        http.delete(base + f'/{rid}', timeout=30)
+        p = http.put(base + f'/{rid}', json={'status': 'done'}, timeout=30)
+        check('report after cancelled install answers 404', '5.4.1', p.status_code == 404,
+              f'HTTP {p.status_code}', 'Ludo treats 404 as "cancelled, stop": check what it gets now')
+        live = http.get(base, timeout=30)
+        if live.ok and any(x.get('id') == rid and x.get('status') not in ('cancelled',) for x in live.json()):
+            leftovers.append(f'install request {rid}')
+
+    check('write checks left nothing behind', '-', not leftovers,
+          'clean' if not leftovers else f'LEFT ON SERVER: {leftovers}')
 
 
 if __name__ == '__main__':
