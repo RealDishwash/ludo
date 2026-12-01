@@ -51,6 +51,10 @@ window.__rommNativePads = () => {
   try { return ipcRenderer.sendSync("romm:list-pads"); } catch { return null; }
 };
 
+// LUDO_DEBUG_PORT runs: main.cjs passes --ludo-debug so main.tsx loads the
+// window.__ludo scripting API.
+if (process.argv.includes("--ludo-debug")) window.__ludoDebugFlag = true;
+
 // Desktop-only bridge the shared plugin UI feature-detects (window.__rommDesktop)
 // to show an Exit row in the account menu — the Deck build has no such object.
 window.__rommDesktop = {

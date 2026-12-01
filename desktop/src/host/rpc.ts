@@ -11,7 +11,52 @@
  */
 const RPC_BASE = "/api";
 
+/**
+ * Debug instrumentation (see debug.ts). In-flight calls are always counted —
+ * a Map insert per call — so `waitIdle` can tell when the backend is quiet.
+ * `fakes` only ever has entries while a debug session put them there.
+ */
+export type RpcFake = { result?: unknown; error?: string; delayMs?: number; hang?: boolean };
+export const rpcDebug = {
+  inflight: new Map<number, { method: string; since: number }>(),
+  errors: [] as { method: string; error: string; at: number }[],
+  fakes: new Map<string, RpcFake>(),
+  // Called by debug.ts when fakes are cleared, to release hung calls.
+  releases: new Set<() => void>(),
+};
+let _rpcSeq = 0;
+
+async function _fakeReply(method: string, f: RpcFake, real: () => Promise<any>) {
+  if (f.hang) {
+    // Held until the fake is cleared, then answered for real.
+    await new Promise<void>((r) => rpcDebug.releases.add(r));
+    if (!rpcDebug.fakes.has(method)) return real();
+  }
+  if (f.delayMs) await new Promise((r) => setTimeout(r, f.delayMs));
+  if (f.error !== undefined) throw new Error(f.error);
+  if ("result" in f) return f.result;
+  return real();
+}
+
 export function callable<A extends any[], R>(method: string) {
+  const real = _callable<A, R>(method);
+  return async (...args: A): Promise<R> => {
+    const id = ++_rpcSeq;
+    rpcDebug.inflight.set(id, { method, since: Date.now() });
+    try {
+      const f = rpcDebug.fakes.get(method);
+      return f ? await _fakeReply(method, f, () => real(...args)) : await real(...args);
+    } catch (e: any) {
+      rpcDebug.errors.push({ method, error: String(e?.message ?? e), at: Date.now() });
+      if (rpcDebug.errors.length > 50) rpcDebug.errors.shift();
+      throw e;
+    } finally {
+      rpcDebug.inflight.delete(id);
+    }
+  };
+}
+
+function _callable<A extends any[], R>(method: string) {
   return async (...args: A): Promise<R> => {
     const res = await fetch(`${RPC_BASE}/${encodeURIComponent(method)}`, {
       method: "POST",

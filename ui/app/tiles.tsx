@@ -776,7 +776,7 @@ export const GameTile = memo(function GameTile({ game, onOpen, onActiveCover, fo
   // tiles sit at rect 0×0 and spatial nav happily jumps to them — "phantom"
   // focus with a live footer legend but no visible selection).
   return (
-    <Focusable noFocusRing className="romm-gt-wrap"
+    <Focusable noFocusRing className="romm-gt-wrap" data-nav-id={`game:${game.rom_id}`}
       {...({ focusable: focusable !== false } as any)}
       ref={setRefs}
       onActivate={(e: any) => {
@@ -1302,7 +1302,7 @@ export const CollectionTile = memo(function CollectionTile({ group, onOpen, focu
     else if (focusRef) (focusRef as any).current = el;
   };
   return (
-    <Focusable noFocusRing className="romm-ct-wrap"
+    <Focusable noFocusRing className="romm-ct-wrap" data-nav-id={`collection:${group.key}`}
       {...({ focusable: focusable !== false } as any)}
       ref={setRefs}
       onClick={() => onOpen(group)}
@@ -1468,7 +1468,7 @@ export const PlatformTile = memo(function PlatformTile({ group, onOpen, focusRef
   useEffect(() => () => clearTimeout(holdTimer.current), []);
 
   return (
-    <Focusable noFocusRing className="romm-ptile-wrap"
+    <Focusable noFocusRing className="romm-ptile-wrap" data-nav-id={`platform:${group.key}`}
       {...({ focusable: focusable !== false } as any)}
       ref={setRefs}
       onActivate={onActivate} onClick={() => onOpen(group)}

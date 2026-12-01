@@ -97,6 +97,14 @@ if (process.platform === "linux") {
 // the user launched deliberately, not a web page that might autoplay an ad.
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 
+// LUDO_DEBUG_PORT works on any build, not just through launch.cjs: it opens the
+// DevTools Protocol port, and either that or a hand-passed
+// --remote-debugging-port turns on the window.__ludo scripting API.
+if (process.env.LUDO_DEBUG_PORT && !app.commandLine.hasSwitch("remote-debugging-port")) {
+  app.commandLine.appendSwitch("remote-debugging-port", process.env.LUDO_DEBUG_PORT);
+}
+const DEBUG_API = app.commandLine.hasSwitch("remote-debugging-port");
+
 // ── Stable app origin ────────────────────────────────────────────────────────
 //
 // The backend binds a random free port each launch, so loading it directly gives
@@ -376,6 +384,8 @@ function createWindow(url, fullscreen) {
       nodeIntegration: false,
       // setZoomFactor must not be clamped/undone by pinch or Ctrl+wheel.
       zoomFactor: 1,
+      // Turns on the window.__ludo scripting API (src/host/debug.ts).
+      additionalArguments: DEBUG_API ? ["--ludo-debug"] : [],
     },
   });
 

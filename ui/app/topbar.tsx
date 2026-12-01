@@ -120,7 +120,7 @@ export function NavLaunchButton({ iconSrc, label, onActivate }:
   { iconSrc: string | null; label?: string; onActivate: () => void }) {
   const [active, setActive] = useState(false);
   return (
-    <Focusable noFocusRing
+    <Focusable noFocusRing data-nav-id="launch-retrodeck"
       onActivate={onActivate} onClick={onActivate}
       onFocus={() => setActive(true)} onBlur={() => setActive(false)}
       onMouseEnter={() => setActive(true)} onMouseLeave={() => setActive(false)}
@@ -355,7 +355,7 @@ export function V2NavBar({ active, onTab, activeRef, chrome, onLaunchRd }:
           {tabs.map(({ id, label, Icon }, i) => {
             const on = active === id;
             return (
-              <Focusable noFocusRing key={id} ref={on && activeRef ? activeRef : undefined}
+              <Focusable noFocusRing key={id} data-nav-id={`tab:${id}`} ref={on && activeRef ? activeRef : undefined}
                 className={on ? 'shim-navtab-active' : undefined}
                 onActivate={() => onTab(id)} onClick={() => onTab(id)}
                 onFocus={() => setFocusedIdx(i)} onBlur={() => setFocusedIdx(null)}
@@ -695,7 +695,7 @@ export function DownloadChip({ count, pct }: { count: number; pct: number | null
   const [active, setActive] = useState(false);
   const open = () => libNavigate("/romm-sync-downloads");
   return (
-    <Focusable noFocusRing onActivate={open} onClick={open}
+    <Focusable noFocusRing data-nav-id="downloads-chip" onActivate={open} onClick={open}
       onFocus={() => setActive(true)} onBlur={() => setActive(false)}
       onMouseEnter={() => setActive(true)} onMouseLeave={() => setActive(false)}
       style={{
@@ -734,7 +734,7 @@ export function UserPill({ username, role, avatar, glimpse = true }:
     <UserMenuModal username={username} role={role} avatar={avatar} />,
   );
   return (
-    <Focusable noFocusRing onActivate={openMenu} onClick={openMenu}
+    <Focusable noFocusRing data-nav-id="account" onActivate={openMenu} onClick={openMenu}
       onFocus={() => setActive(true)} onBlur={() => setActive(false)}
       onMouseEnter={() => setActive(true)} onMouseLeave={() => setActive(false)}
       style={{

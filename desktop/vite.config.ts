@@ -1,6 +1,14 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { resolve } from "path";
+import { execSync } from "child_process";
+
+// Build stamp for the debug API (src/host/debug.ts): which commit this bundle,
+// or this dev-server run, came from.
+function gitStamp() {
+  const git = (c: string) => { try { return execSync(`git ${c}`, { cwd: __dirname }).toString().trim(); } catch { return ""; } };
+  return { commit: git("rev-parse --short HEAD") || "unknown", dirty: git("status --porcelain --untracked-files=no") !== "", builtAt: new Date().toISOString() };
+}
 
 // The whole point of this config: `@ludo/host` resolves to this shell's
 // adapter, so the shared UI is consumed BYTE-IDENTICAL by both builds. Never
@@ -9,6 +17,10 @@ import { resolve } from "path";
 // The contract they both satisfy is ui/host/contract.ts.
 export default defineConfig({
   plugins: [react()],
+  define: {
+    __LUDO_BUILD__: JSON.stringify(gitStamp()),
+    __LUDO_ROOT__: JSON.stringify(resolve(__dirname, "..")),
+  },
   resolve: {
     alias: [
       { find: "@ludo/host", replacement: resolve(__dirname, "src/host/index.ts") },

@@ -37,6 +37,12 @@ startGamepad();
 startSound();
 startProfiler();
 
+// window.__ludo scripting API (src/host/debug.ts): only under the dev server or
+// a shell started with LUDO_DEBUG_PORT. A separate chunk, never loaded otherwise.
+if ((import.meta as any).env?.DEV || (window as any).__ludoDebugFlag) {
+  import("./host/debug").then((m) => m.installDebug());
+}
+
 // Register Ludo's routes and start its backend watches. Must happen before the
 // first render so the router already has them. Nothing tears this down: the app
 // lives as long as the window does, unlike a plugin Decky can unload.
