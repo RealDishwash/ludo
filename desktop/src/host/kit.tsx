@@ -84,6 +84,7 @@ export const Focusable = forwardRef(function Focusable(
     onOKActionDescription,
     onSecondaryActionDescription,
     onOptionsActionDescription,
+    onCancelActionDescription,
     // Steam layout hint with no web equivalent — drop it so React doesn't warn
     // about an unknown DOM attribute.
     "flow-children": _flowChildren,
@@ -104,6 +105,7 @@ export const Focusable = forwardRef(function Focusable(
     ok: onOKActionDescription,
     secondary: onSecondaryActionDescription,
     options: onOptionsActionDescription,
+    cancel: onCancelActionDescription,
     activatable: !!(onActivate ?? onClick),
     canCancel: !!(onCancelButton ?? onCancel),
     select: actionDescriptionMap?.[GamepadButtonId.SELECT],

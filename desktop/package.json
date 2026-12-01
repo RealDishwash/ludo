@@ -8,9 +8,11 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:strict": "NODE_ENV=development vite build --mode development --outDir dist-strict",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.mjs",
     "test:render": "node --test tests/routes.render.test.mjs",
+    "test:strict": "LUDO_DIST=dist-strict node --test tests/*.render.test.mjs",
     "preview": "vite preview",
     "electron": "npm run build && node electron/launch.cjs",
     "electron:dev": "node electron/launch.cjs --dev",

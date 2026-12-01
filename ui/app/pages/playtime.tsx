@@ -412,9 +412,10 @@ function LastMonthCard({ onOpen, children }: { onOpen: () => void; children: any
 export function PlayTimePage() {
   const [data, setDataState] = useState<any>(() => _lastData);
   const setData = (d: any) => { _lastData = d; setDataState(d); };
-  const [list, setListState] = useState<null | 'platforms' | 'devices' | 'games'>(() => {
-    const l = _returnToList; _returnToList = null; return l;
-  });
+  // Read here, cleared in an effect: StrictMode calls this initializer twice in
+  // development, and a read-and-clear made the second call land on the overview.
+  const [list, setListState] = useState<null | 'platforms' | 'devices' | 'games'>(() => _returnToList);
+  useEffect(() => { _returnToList = null; }, []);
   const setList = (l: null | 'platforms' | 'devices' | 'games') => {
     if (l) delete _viewFocus[l];   // a list opened afresh starts at the top
     setListState(l);

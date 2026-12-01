@@ -59,6 +59,7 @@ export type ActionDescs = {
   options?: string;    // Y / triangle
   activatable?: boolean; // has onActivate/onClick → A defaults to "Select"
   canCancel?: boolean;   // has onCancelButton → B shows "Back"
+  cancel?: string;     // B / circle, when the page names it (e.g. "Cancel")
   select?: string;     // View / Select cluster
   start?: string;      // Menu / Start cluster
 };
@@ -88,7 +89,7 @@ export function computeLegend(target: HTMLElement | null): Legend {
       if (out.ok == null && d.ok) out.ok = d.ok;
       if (out.secondary == null && d.secondary) out.secondary = d.secondary;
       if (out.options == null && d.options) out.options = d.options;
-      if (out.cancel == null && d.canCancel) out.cancel = "Back";
+      if (out.cancel == null && (d.cancel || d.canCancel)) out.cancel = d.cancel || "Back";
       if (out.select == null && d.select) out.select = d.select;
       if (out.start == null && d.start) out.start = d.start;
       if (d.activatable) anyActivatable = true;

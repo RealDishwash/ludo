@@ -17,6 +17,7 @@ build/RomM-*.AppImage
 build/*.zsync
 develop-eggs/
 dist/
+dist-strict/
 downloads/
 eggs/
 .eggs/

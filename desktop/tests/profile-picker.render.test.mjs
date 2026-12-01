@@ -141,7 +141,15 @@ describe("profile picker, two profiles", { skip: SKIP }, () => {
       const r = await open();
       try {
         await r.page.focus(`[data-pid="${pid}"]`);
-        await r.page.waitForTimeout(300);
+        // Wait for the card to read as focused rather than a fixed 300ms: on a
+        // loaded machine (the full suite runs browsers in parallel) the picker
+        // can still be settling then, and the "before" look was read unlit.
+        await r.page.waitForFunction((sel) => {
+          const e = document.querySelector(sel);
+          return e && document.activeElement === e
+            && getComputedStyle(e).borderColor !== "rgba(255, 255, 255, 0.07)";
+        }, `[data-pid="${pid}"]`, { timeout: 5000 });
+        await r.page.waitForTimeout(150);
         const lit = (sel) => r.page.$eval(sel, (e) => getComputedStyle(e).borderColor);
         const focusedLook = await lit(`[data-pid="${pid}"]`);
         await r.pressPad(PAD.SECONDARY, { settleMs: 800 });

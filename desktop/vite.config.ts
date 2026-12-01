@@ -32,6 +32,9 @@ export default defineConfig({
       { find: /^react$/, replacement: resolve(__dirname, "node_modules/react") },
       { find: /^react-dom$/, replacement: resolve(__dirname, "node_modules/react-dom") },
       { find: /^react\/jsx-runtime$/, replacement: resolve(__dirname, "node_modules/react/jsx-runtime") },
+      // Development builds (npm run build:strict, for the StrictMode test pass)
+      // compile JSX against the dev runtime instead.
+      { find: /^react\/jsx-dev-runtime$/, replacement: resolve(__dirname, "node_modules/react/jsx-dev-runtime") },
       { find: /^react-icons\//, replacement: resolve(__dirname, "node_modules/react-icons") + "/" },
       { find: /^pdfjs-dist(\/.*)?$/, replacement: resolve(__dirname, "node_modules/pdfjs-dist") + "$1" },
     ],

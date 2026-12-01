@@ -91,6 +91,47 @@ jobs:
             exit 1
           fi
 
+  # The same render suite against a development build, where React's
+  # StrictMode really double-mounts and double-calls state initializers, and
+  # dev-only warnings show. The dev app (try-dev.sh) runs that way, so bugs
+  # that only exist there have to be caught here. Its own job: no added time.
+  desktop-strict:
+    name: Desktop (render, StrictMode dev build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install
+        working-directory: desktop
+        run: npm ci
+
+      - name: Build the UI (development)
+        working-directory: desktop
+        run: npm run build:strict
+
+      - name: Install Chromium
+        working-directory: desktop
+        run: npx playwright install --with-deps chromium
+
+      - name: Render tests
+        working-directory: desktop
+        run: |
+          set -o pipefail
+          npm run test:strict 2>&1 | tee test-output.txt
+
+      - name: Fail if the render suite skipped itself
+        working-directory: desktop
+        run: |
+          if grep -qE "skipping render tests|no build at" test-output.txt; then
+            echo "::error::The StrictMode render suite skipped itself -- it must run in CI."
+            exit 1
+          fi
+
   decky:
     name: Decky plugin (typecheck)
     runs-on: ubuntu-latest
