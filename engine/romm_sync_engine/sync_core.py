@@ -15648,12 +15648,19 @@ class AutoSyncManager:
         """[(platform, rom_id, key, packer, folders)] for every PSP and 3DS save here."""
         units = []
         roots = self._folder_save_roots()
-        for savedata in folder_saves.psp_savedata_dirs(roots):
+        # A game can have a save in RetroArch's core folder AND standalone
+        # PPSSPP's (it was played both ways): the newest one is the save.
+        newest = {}
+        for savedata in self._psp_savedata_dirs():
             for serial, folders in folder_saves.psp_units(savedata).items():
-                rom_id = self._rom_id_for_title_id(serial)
-                if rom_id:
-                    units.append(('psp', rom_id, serial,
-                                  lambda d, f=folders: folder_saves.psp_pack(f, d), folders))
+                when = folder_saves.unit_newest(folders)
+                if serial not in newest or when > newest[serial][0]:
+                    newest[serial] = (when, folders)
+        for serial, (_when, folders) in sorted(newest.items()):
+            rom_id = self._rom_id_for_title_id(serial)
+            if rom_id:
+                units.append(('psp', rom_id, serial,
+                              lambda d, f=folders: folder_saves.psp_pack(f, d), folders))
         for sd_root in folder_saves.n3ds_sd_roots(roots):
             for tid, unit in folder_saves.n3ds_units(sd_root).items():
                 rom_id = self._rom_id_for_title_id(tid)
@@ -15829,8 +15836,64 @@ class AutoSyncManager:
                            or platform_folder_name(game.get('platform_slug')) or core_dir)
         return base
 
+    # Standalone PPSSPP keeps its memory stick in its own config tree, which
+    # RetroArch's save root never contains. RetroDECK launches PSP games with
+    # standalone PPSSPP by default and links this SAVEDATA to
+    # ~/retrodeck/saves/PSP/PPSSPP-SA, so syncing only the libretro core's
+    # folder left those games without their saves.
+    _PPSSPP_STANDALONE_SAVEDATA = (
+        ('.var', 'app', 'net.retrodeck.retrodeck', 'config', 'ppsspp', 'PSP', 'SAVEDATA'),
+        ('.var', 'app', 'org.ppsspp.PPSSPP', 'config', 'ppsspp', 'PSP', 'SAVEDATA'),
+        ('.config', 'ppsspp', 'PSP', 'SAVEDATA'),
+    )
+
+    def _psp_standalone_savedata_dirs(self):
+        """Standalone PPSSPP's SAVEDATA folders that exist here."""
+        home = Path.home()
+        return [home.joinpath(*p) for p in self._PPSSPP_STANDALONE_SAVEDATA
+                if home.joinpath(*p).is_dir()]
+
+    def _psp_savedata_dirs(self):
+        """Every PSP SAVEDATA folder here: the libretro core's, then standalone's."""
+        out, seen = [], set()
+        for d in (folder_saves.psp_savedata_dirs(self._folder_save_roots())
+                  + self._psp_standalone_savedata_dirs()):
+            key = Path(d).resolve()
+            if key not in seen:
+                seen.add(key)
+                out.append(Path(d))
+        return out
+
+    def _psp_restore_targets(self, rom_id, serial):
+        """Every SAVEDATA folder a restored save goes in, so whichever
+        emulator the player starts the game with finds it."""
+        out, seen = [], set()
+        core = self._psp_savedata_for(rom_id, serial)
+        for d in ([core] if core else []) + self._psp_standalone_savedata_dirs():
+            key = Path(d).resolve()
+            if key not in seen:
+                seen.add(key)
+                out.append(Path(d))
+        return out
+
+    def _ppsspp_standalone_running(self):
+        """Is a standalone PPSSPP (PPSSPPSDL, PPSSPPQt, ...) running?"""
+        try:
+            import psutil
+        except ImportError:
+            return False
+        for proc in psutil.process_iter(['name', 'cmdline']):
+            try:
+                cmd = proc.info['cmdline'] or []
+                exe = Path(cmd[0]).name.lower() if cmd else ''
+                if exe.startswith('ppsspp') or (proc.info['name'] or '').lower().startswith('ppssppsdl'):
+                    return True
+            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+                continue
+        return False
+
     def _psp_savedata_for(self, rom_id, serial):
-        """The SAVEDATA folder this game's save goes in."""
+        """The libretro core's SAVEDATA folder this game's save goes in."""
         dirs = folder_saves.psp_savedata_dirs(self._folder_save_roots())
         for savedata in dirs:
             if folder_saves.psp_folders(savedata, serial):
@@ -15870,6 +15933,10 @@ class AutoSyncManager:
             return False
         rom_id = op.get('rom_id')
         platform = _platform_of(self._game_for_rom(rom_id))
+        if platform == 'psp' and self._ppsspp_standalone_running():
+            self.log("ℹ️ Save-sync: PPSSPP is running; the save will restore "
+                     "once it is closed.")
+            return False
         file_name = Path(op.get('file_name') or 'save.zip').name
         staged = cache_dir() / 'incoming_saves' / file_name
         staged.parent.mkdir(parents=True, exist_ok=True)
@@ -15884,11 +15951,15 @@ class AutoSyncManager:
             if platform == 'psp':
                 serial = (folder_saves.psp_serial_of_zip(staged)
                           or (self._rom_save_id(rom_id, 'psp') or '')[:9])
-                savedata = self._psp_savedata_for(rom_id, serial) if serial else None
-                if not savedata:
+                targets = self._psp_restore_targets(rom_id, serial) if serial else []
+                if not targets:
                     raise ValueError('no serial or save folder for it')
-                restored = folder_saves.psp_restore(staged, savedata, serial, backups)
-                what = f"{len(restored)} PSP save folder(s) for {serial}"
+                for i, savedata in enumerate(targets):
+                    restored = folder_saves.psp_restore(
+                        staged, savedata, serial,
+                        backups if i == 0 else backups / 'ppsspp-standalone')
+                what = (f"{len(restored)} PSP save folder(s) for {serial}"
+                        + (f", in {len(targets)} emulators' folders" if len(targets) > 1 else ''))
             elif platform == 'wii':
                 found = self._wii_game(rom_id)
                 base = self._wii_save_base(rom_id)
