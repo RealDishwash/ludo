@@ -50,6 +50,9 @@ from romm_sync_engine import events as _events  # noqa: E402
 # delete paths that go to the server never see it as one of theirs.
 INSTALLED_KEY = 'ludo:installed'
 INSTALLED_LABEL = 'Installed'
+# The language a device prefers a game in until its user picks one in
+# Settings ▸ Region order ▸ Preferred language: none, the region order alone.
+DEFAULT_LANGUAGE = ''
 from romm_sync_engine import profiles as _profiles  # noqa: E402
 from romm_sync_engine import structured_log as _slog  # noqa: E402
 from romm_sync_engine.platform_extensions import extensions_for  # noqa: E402
@@ -87,7 +90,8 @@ except ImportError as e:
 try:
     from romm_sync_engine.sync_core import (
         SettingsManager, RomMClient, RetroArchInterface, DEVICE_CAPABILITIES,
-        AutoSyncManager, CollectionSyncManager, filename_region_rank, ALL_REGION_NAMES,
+        AutoSyncManager, CollectionSyncManager, filename_version_key, ALL_REGION_NAMES,
+        LANGUAGE_NAMES, version_languages, version_regions,
         BiosTrackingManager, ROM_TRIM_FIELDS, LIBRARY_PAGE_SIZE,
         SteamShortcutManager, CoverArtManager,
         build_sync_status, is_path_validly_downloaded, detect_retrodeck,
@@ -179,7 +183,10 @@ snapshot_file = CONFIG_DIR / 'library_snapshot.json'
 # its count forever, so nothing would ever heal it. Hence a bump rather than a
 # migration: the grouping cannot be redone from the persisted rows, because the
 # siblings it would need were folded away when the snapshot was written.
-SNAPSHOT_SCHEMA = 4  # 4: rows and versions carry has_file_on_disk
+# 5: rows carry `all_languages`/`all_regions` across their versions, for the
+# language chip and filter; a schema-4 snapshot has them on no row, and they
+# would trickle in with the incremental refresh like the flags of schema 2.
+SNAPSHOT_SCHEMA = 5
 
 
 def _seed_snapshot(server_url):
@@ -1196,6 +1203,7 @@ class LudoBackend:
         # fetch_switch_add_on is downloading for that game.
         self._switch_fetch_state = {}
         RomMClient.region_order_source = self._saved_region_order
+        RomMClient.language_source = self._saved_language
         logging.info(f"Ludo backend {self._host.version} on host "
                      f"{self._host.name!r} (updates from {self._host.asset_suffix})")
 
@@ -3947,7 +3955,10 @@ class LudoBackend:
             saved = self._saved_region_order()
             start = saved or server
             return {'success': True, 'follow': not saved, 'server': server,
-                    'order': start + [n for n in ALL_REGION_NAMES if n not in start]}
+                    'order': start + [n for n in ALL_REGION_NAMES if n not in start],
+                    'language': self._saved_language(),
+                    'languages': [{'code': c, 'name': names[0]}
+                                  for c, names in LANGUAGE_NAMES.items()]}
         except Exception as e:
             logging.error(f"get_region_order error: {e}", exc_info=True)
             return {'success': False, 'message': str(e)}
@@ -3960,6 +3971,34 @@ class LudoBackend:
             return {'success': True, 'follow': not names}
         except Exception as e:
             logging.error(f"set_region_order error: {e}", exc_info=True)
+            return {'success': False, 'message': str(e)}
+
+    def _saved_language(self):
+        """The language this device prefers a game in, as a LANGUAGE_NAMES code;
+        '' means none. Unset reads as DEFAULT_LANGUAGE; a user who picks "None"
+        is remembered as '', not as unset, so a non-empty default can be
+        overridden."""
+        try:
+            raw = self._settings.get('Library', 'language', None)
+        except Exception:
+            return DEFAULT_LANGUAGE
+        if raw is None:
+            return DEFAULT_LANGUAGE
+        code = str(raw).strip().lower()
+        return code if code in LANGUAGE_NAMES else ''
+
+    async def set_preferred_language(self, code=''):
+        """Settings ▸ Region order ▸ Preferred language. The library is grouped
+        with the tile chosen by this, so the caller rebuilds it afterwards, as
+        it does for the region order."""
+        try:
+            code = str(code or '').strip().lower()
+            if code and code not in LANGUAGE_NAMES:
+                return {'success': False, 'message': f'Unknown language {code!r}'}
+            self._settings.set('Library', 'language', code)
+            return {'success': True, 'language': code}
+        except Exception as e:
+            logging.error(f"set_preferred_language error: {e}", exc_info=True)
             return {'success': False, 'message': str(e)}
 
     async def get_screenshot_mode(self):
@@ -8374,6 +8413,22 @@ class LudoBackend:
             v = [x for x in (rom.get(k) or []) if x]
             if v:
                 flags[k] = v
+        # What every version of the game speaks and where it was released,
+        # when the other versions add to this one's: the language chip and
+        # the grids' language filter ask about the game, not about the
+        # version that happens to be its tile. Normalised (codes, names in
+        # lower case) so the UI compares them without knowing which form RomM
+        # sent. Left out when this version alone says it all.
+        versions = ([rom] + list(rom.get('_sibling_files') or [])
+                    + list(rom.get('_region_save_siblings') or [])
+                    + list(rom.get('sibling_roms') or [])
+                    + [{'fs_name': f.get('file_name')} for f in (rom.get('files') or [])
+                       if isinstance(f, dict) and f.get('file_name')])
+        for k, union in (('all_languages', version_languages),
+                         ('all_regions', version_regions)):
+            every = union(versions)
+            if every and every != union([rom]):
+                flags[k] = every
         # Only kept when true, like the flags above.
         if _no_server_file(rom):
             flags['no_server_file'] = True
@@ -9047,8 +9102,10 @@ class LudoBackend:
                     # First is what a plain Play boots and what the picker
                     # defaults to, so the server's preferred region goes first.
                     ranks = getattr(self._romm_client, 'region_ranks', dict)()
-                    if isinstance(ranks, dict) and ranks:
-                        games = sorted(games, key=lambda f: filename_region_rank(f.name, ranks))
+                    lang = self._saved_language()
+                    if (isinstance(ranks, dict) and ranks) or lang:
+                        games = sorted(games, key=lambda f: filename_version_key(
+                            f.name, ranks if isinstance(ranks, dict) else {}, lang))
                     return [{'name': f.name, 'path': str(f),
                              'is_m3u': False, 'is_region': True} for f in games]
                 if len(games) == 1:

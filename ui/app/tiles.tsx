@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { t } from "./i18n";
+import { t, tLanguage } from "./i18n";
 import { LibGame, LibGroup } from "./types";
 import { _dlSucceeded, _setDlActive, awaitDownload, claimDownloadStart, releaseDownloadStart, runCollectionBatch, useDownloadProgress, useIsDownloading } from "./downloads";
 import { V2, fmtPlayTime, roundBtn} from "./theme";
@@ -8,7 +8,8 @@ import { deleteCollectionRoms, deleteGame, downloadGame, getLibraryGames, getLoc
 import { host, Focusable, GamepadButton, Menu, MenuItem, showContextMenu, showModal, ModalRoot } from "@ludo/host";
 import { toaster } from "./toast";
 import { maybePromptSwitchFirmware } from "./firmware";
-import { _libGamesCache, libCacheSetDownloaded, _focusedPlatform, _setFocusedPlatform, libCacheDelete, libCacheDrop, openGameById} from "./libcache";
+import { _libGamesCache, libCacheSetDownloaded, _focusedPlatform, _setFocusedPlatform, libCacheDelete, libCacheDrop, openGameById, getPrefLang} from "./libcache";
+import { gameLanguage } from "./versionOrder";
 import { V2Focus, V2_FOCUS_STYLE} from "./focus";
 import { CoverPip, GameCover, ScreenshotArt, awaitCover, peekCover, qGetImageBg } from "./media";
 import { cancelDetailPrefetch, scheduleDetailPrefetch } from "./detailcache";
@@ -264,9 +265,9 @@ export function versionTags(file?: string): string {
 
 // versionTags split for display: the region's flags and name, the language
 // flags of a group like "(En,Fr,De)", and whatever else ("Rev 1", "Disc 1").
-export function versionParts(file?: string): { flags: string[]; region: string; langs: string[]; rest: string[] } {
+export function versionParts(file?: string): { flags: string[]; region: string; langs: string[]; langCodes: string[]; rest: string[] } {
   const groups = [...(file || '').matchAll(/\(([^)]+)\)/g)].map((m) => m[1].trim()).filter(Boolean);
-  const out = { flags: [] as string[], region: '', langs: [] as string[], rest: [] as string[] };
+  const out = { flags: [] as string[], region: '', langs: [] as string[], langCodes: [] as string[], rest: [] as string[] };
   for (const g of groups) {
     const items = g.split(',').map((x) => x.trim()).filter(Boolean);
     const names = items.map(regionName);
@@ -275,6 +276,7 @@ export function versionParts(file?: string): { flags: string[]; region: string; 
       out.flags = items.map(regionToEmoji);
     } else if (!out.langs.length && items.every((x) => x.length === 2 && x.toLowerCase() in LANGUAGE_EMOJI)) {
       out.langs = items.map(languageToEmoji);
+      out.langCodes = items.map((x) => x.toLowerCase());
     } else out.rest.push(g);
   }
   return out;
@@ -465,6 +467,9 @@ export const GameTile = memo(function GameTile({ game, onOpen, onActiveCover, fo
   const discsTried = useRef(false);
   const pickableDiscs = discs.filter((d) => !d.is_m3u);
   const isMultiDisc = !!game.is_multi_disc && dl;
+  // A version of this game speaks the device's preferred language.
+  const prefLang = getPrefLang();
+  const inPrefLang = !!prefLang && gameLanguage(prefLang, game) === 'yes';
   // A downloaded multi-FILE ROM whose members are regional variants (no disc
   // playlist). Detected once the on-disk entries are fetched (on focus).
   const discsAreRegion = discs.length > 0 && discs.every((d) => d.is_region);
@@ -1004,7 +1009,7 @@ export const GameTile = memo(function GameTile({ game, onOpen, onActiveCover, fo
             CoverPip box art, so the chips step to the left of it — 46px pip +
             its 6px inset + a 6px gap — instead of covering the cover. */}
         {/* Not on Most played covers: the play time pill is the point there. */}
-        {playMs == null && ((game.regions?.length || 0) > 0 || (game.languages?.length || 0) > 0) && (
+        {playMs == null && ((game.regions?.length || 0) > 0 || (game.languages?.length || 0) > 0 || inPrefLang) && (
           <div style={{
             position: 'absolute', bottom: '7px', zIndex: 2,
             right: wide && game.has_cover ? '58px' : '7px',
@@ -1015,6 +1020,19 @@ export const GameTile = memo(function GameTile({ game, onOpen, onActiveCover, fo
             // corner is where the action overlay puts Delete and Versions.
             pointerEvents: focused ? 'none' : 'auto',
           }}>
+            {/* The preferred language's code, when any version of the game
+                speaks it: the one chip that answers the question a reader
+                has, whichever version is the tile. */}
+            {inPrefLang && (
+              <div title={t('tile.versionIn', { language: tLanguage(prefLang) })}
+                style={{
+                  display: 'inline-flex', alignItems: 'center',
+                  padding: '2px 5px', borderRadius: V2.radiusPill,
+                  fontSize: '10px', fontWeight: 700, lineHeight: 1.2, letterSpacing: '0.04em',
+                  ...coverPill(iconDark), color: V2.brandHover,
+                  transition: 'background 0.2s ease, border-color 0.2s ease',
+                }}>{prefLang.toUpperCase()}</div>
+            )}
             {([['regions', game.regions, regionToEmoji],
                ['languages', game.languages, languageToEmoji]] as const)
               .filter(([, vals]) => (vals?.length || 0) > 0)

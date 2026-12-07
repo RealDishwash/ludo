@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { applyAppImageUpdate, getPlayTime, setMostPlayedHome, checkForUpdate, clearRecentActivity, downloadUpdate, enablePlatform, refreshFromRomm, deleteOrphanGame, getAccountUsername, getCheckOnStartup, getConfig, getFetchBenchmark, getLibraryAutoUpdate, getLoggingEnabled, getOrphanGames, getPlatformSync, getPluginVersion, getRecentActivity, getResumeStateEnabled, getSaveStateOnQuit, setSaveStateOnQuit, getRetrodeckButtonEnabled, getSteamTileStatus, getUpdateChannel, getVirtualCollectionsVisible, getScreenshotMode, setScreenshotModeRpc, isDebugMode, logout, rebuildLibrary, setCheckOnStartup, setLibraryAutoUpdate, setResumeStateEnabled, setRetrodeckButtonEnabled, setSteamTile, setSyncIndicatorRpc, setUpdateChannel, setVirtualCollectionsVisibleRpc, timeColdFetch, updateLoggingEnabled, getSyncIndicator} from "../rpc";
 import { getRegionOrder } from "../rpc";
-import { LOCALES, detectedLocale, getLocale, getLocaleSetting, setLocaleSetting, t } from "../i18n";
+import { LOCALES, detectedLocale, getLocale, getLocaleSetting, setLocaleSetting, t, tLanguage } from "../i18n";
 import { GameActionButton, UpdateActionBtn, V2Button, V2Segment, V2SettingsRow, V2SettingsSection, V2Switch, _gameLabel, V2CardRow, RSwitchTrack, PickerModal} from "../kit";
 import { V2, fmtAgo, fmtBytes, fmtPlayTime } from "../theme";
 import { FaGlobe, FaBell, FaLanguage, FaBookmark, FaBug, FaCameraRetro, FaCheck, FaCheckCircle, FaChevronDown, FaChevronLeft, FaChevronRight, FaClock, FaCloudUploadAlt, FaDownload, FaExternalLinkAlt, FaGithub, FaHistory, FaLayerGroup, FaPlay, FaRedo, FaRegWindowMaximize, FaStopwatch, FaSync, FaTimes, FaTimesCircle, FaTrash, FaUndo, FaWifi, FaExclamationTriangle, FaSave, FaUser} from "react-icons/fa";
@@ -512,7 +512,9 @@ export function SettingsPage() {
     getRegionOrder().then((r: any) => {
       if (!r?.success) return;
       const shown = (r.follow ? r.server : r.order).slice(0, 4).join(', ');
-      if (shown) setRegionSummary(`${r.follow ? t('settings.followingRomm') : t('settings.thisDevice')}: ${shown}`);
+      const first = r.language ? t('settings.languageFirst', { language: tLanguage(r.language) }) + ' ' : '';
+      if (shown) setRegionSummary(`${first}${r.follow ? t('settings.followingRomm') : t('settings.thisDevice')}: ${shown}`);
+      else if (first) setRegionSummary(`${first}${t('settings.regionHint')}`);
     }).catch(() => { });
   }, []);
   const [refetching, setRefetching] = useState(false);

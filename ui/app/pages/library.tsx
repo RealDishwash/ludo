@@ -1,8 +1,8 @@
 import { LibGame, LibGroup } from "../types";
 import { viewerOpen } from "../glass";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment } from "react";
-import { t, useLocale } from "../i18n";
-import { deleteCollectionRoms, getConfig, getMostPlayed, getRecapDue, dismissRecap, playTimeSyncIfDue, getHomeData, getLibraryGames, getLibraryGroups, getResumeStateEnabled, getServiceStatus, repairEmulatorPaths, searchGames, toggleCollectionSync, checkLibraryStale, refreshFromRomm} from "../rpc";
+import { t, tLanguage, useLocale } from "../i18n";
+import { deleteCollectionRoms, getConfig, getMostPlayed, getRecapDue, dismissRecap, playTimeSyncIfDue, getHomeData, getLibraryGames, getLibraryGroups, getRegionOrder, getResumeStateEnabled, getServiceStatus, repairEmulatorPaths, searchGames, toggleCollectionSync, checkLibraryStale, refreshFromRomm} from "../rpc";
 import { CardRow, CollectionTile, GameTile, PlatformTile, _resumeStatesPref, _setResumeStatesPref, _stateThumbListeners, _stateThumbs, loadStateThumbs, tileElFor} from "../tiles";
 import { _autoFocusFirstRef, _forceGamepadFocus, _gpFocusEl, playSteamSound, returnFocusRomId, setReturnFocusTarget, useAutoFocus } from "../shell";
 import { Bumper, GameActionButton, PickerModal, V2SearchField, useEtaFromPct, Shimmer} from "../kit";
@@ -13,7 +13,8 @@ import { toaster } from "../toast";
 import { pollEvery } from "../poll";
 import { FaBookmark, FaCheck, FaChevronRight, FaDownload, FaEllipsisH, FaExclamationTriangle, FaGamepad, FaLayerGroup, FaPlay, FaRegClock, FaStopwatch, FaSync, FaTimes } from "react-icons/fa";
 import { LibView, NavId, libBack, libNavigate, navExitPlugin, pushLibView, setLibViewHooks } from "../nav";
-import { _groupsCache, _libGamesCache, libCacheFindGame, getHomeCache, getLibGameHolder, getLibGroupHolder, getLibGroupsHolder, getLibLastTab, libCacheSet, libCacheSetDownloaded, persistGroupsCache, persistHomeCache, setHomeCache, setLibGameHolder, setLibGameOrigin, setLibGroupHolder, setLibGroupsHolder, setLibLastTab, _focusedPlatformSubs, _focusedPlatform, libCacheDelete, getGridDownloadedOnly, setGridDownloadedOnly} from "../libcache";
+import { _groupsCache, _libGamesCache, libCacheFindGame, getHomeCache, getLibGameHolder, getLibGroupHolder, getLibGroupsHolder, getLibLastTab, libCacheSet, libCacheSetDownloaded, persistGroupsCache, persistHomeCache, setHomeCache, setLibGameHolder, setLibGameOrigin, setLibGroupHolder, setLibGroupsHolder, setLibLastTab, _focusedPlatformSubs, _focusedPlatform, libCacheDelete, getGridDownloadedOnly, setGridDownloadedOnly, GridLangFilter, getGridLanguageFilter, setGridLanguageFilter, getPrefLang, setPrefLang} from "../libcache";
+import { gameLanguage } from "../versionOrder";
 import { useOffline, useServiceStatus, StaleInfo, _STALE_CHECK_MS, _STALE_RANK, _setStale, _staleInfo, _staleSubs, _clearStale, lastStaleCheck, markStaleChecked} from "../status";
 import { _broadcastLibRefresh, _libRefreshListeners } from "../events";
 import { openRecapNext } from "./recap";
@@ -1503,6 +1504,11 @@ const rowText = (el: Element) => ((el as HTMLElement).innerText || '').replace(/
 
 export function LibraryRootPage() {
   const [stack, setStack] = useState<LibView[]>([]);
+  // The preferred language, for the tiles' chip and the grids' filter. The
+  // remembered value paints first; the backend's answer corrects it.
+  useEffect(() => {
+    getRegionOrder().then((r: any) => { if (r?.success) setPrefLang(String(r.language || '')); }).catch(() => { });
+  }, []);
   const viewRef = useRef<HTMLDivElement | null>(null);
   const tabsRef = useRef<HTMLDivElement | null>(null);
   // The game whose detail page is on top, so backing out lands on its tile.
@@ -2060,9 +2066,25 @@ export function LibraryGamesPage() {
   // downloaded) and their counts; `shown` is what the grid paints. Installed
   // shows everything it has.
   const [dlOnly, setDlOnly] = useState(getGridDownloadedOnly);
-  const filtering = dlOnly && !group?.local;
-  const shown = useMemo(() => filtering ? games.filter((g) => g.is_downloaded) : games, [games, filtering]);
+  const dlFiltering = dlOnly && !group?.local;
+  // The language filter: the games with a version in the preferred language,
+  // alone or with those that say nothing about languages. Applies to Installed
+  // too: what is here is still worth sorting by what one can read.
+  const [langFilter, setLangFilter] = useState<GridLangFilter>(getGridLanguageFilter);
+  const prefLang = getPrefLang();
+  const langFiltering = langFilter !== 'off' && !!prefLang;
+  const filtering = dlFiltering || langFiltering;
+  const shown = useMemo(() => {
+    let out = games;
+    if (dlFiltering) out = out.filter((g) => g.is_downloaded);
+    if (langFiltering) out = out.filter((g) => {
+      const s = gameLanguage(prefLang, g);
+      return s === 'yes' || (langFilter === 'lenient' && s === 'unknown');
+    });
+    return out;
+  }, [games, dlFiltering, langFiltering, langFilter, prefLang]);
   const toggleDlOnly = () => { const v = !dlOnly; setGridDownloadedOnly(v); setDlOnly(v); };
+  const setLangFilterAndRemember = (v: GridLangFilter) => { setGridLanguageFilter(v); setLangFilter(v); };
 
   const grid = useVirtualGrid(shown.length, `${group?.key}:${loading}:${filtering}`, backId == null ? -1 : shown.findIndex((g) => g.rom_id === backId));
   const gamesRef = useRef(shown); gamesRef.current = shown;
@@ -2361,6 +2383,7 @@ export function LibraryGamesPage() {
         platformSlug={!isCollection ? (group?.slug || '') : ''}
         missing={missing} downloaded={downloaded} syncing={!!syncJob}
         downloadedOnly={dlOnly} onToggleDownloadedOnly={toggleDlOnly}
+        languageFilter={langFilter} languageName={prefLang ? tLanguage(prefLang) : ''} onSetLanguageFilter={setLangFilterAndRemember}
         onSyncMissing={syncMissing} onToggleSync={toggleSync} onRemove={doRemove} />,
     );
   };
@@ -2539,7 +2562,8 @@ export function LibraryGamesPage() {
               )}
               {!loading && (prog
                 ? `${progPct}%${prog.speed ? `   ·   ${formatSpeed(prog.speed)}` : ''}${formatEta(progEta) ? `   ·   ${formatEta(progEta)} left` : ''}`
-                : filtering ? t('grid.countDownloaded', { shown: shown.length, total: games.length })
+                : filtering ? t('grid.countFiltered', { shown: shown.length, total: games.length })
+                  + (dlFiltering ? t('grid.downloadedSuffix') : '') + (langFiltering ? t('grid.inLanguageSuffix', { language: tLanguage(prefLang) }) : '')
                 : t('grid.games', { count: games.length }))}
               {/* Kebab affordance — signals the count opens an actions menu. */}
               {!loading && !prog && (
@@ -2572,7 +2596,7 @@ export function LibraryGamesPage() {
         <GamesGridSkeleton />
       ) : shown.length === 0 ? (
         <div style={{ padding: '16px', color: V2.fgMuted, fontSize: '13px' }}>
-          {filtering && games.length > 0 ? t('grid.noneDownloaded') : t('grid.noGamesInGroup')}
+          {filtering && games.length > 0 ? t('grid.noMatch') : t('grid.noGamesInGroup')}
         </div>
       ) : (
         <div ref={grid.ref}><Focusable noFocusRing {...NAV_MAINTAIN_X} onButtonDown={(e: any) => grid.navigate(e, shown)}

@@ -939,6 +939,21 @@
   "grid.games_other": "{{count}} jeux",
   "grid.showAll": "Afficher tous les jeux",
   "grid.showDownloadedOnly": "Afficher seulement les jeux téléchargés",
-  "grid.countDownloaded": "{{shown}} sur {{total}} téléchargés",
-  "grid.noneDownloaded": "Rien dans ce groupe n'est téléchargé. Start / le compteur ouvre le menu pour tout afficher."
+  "common.none": "Aucune",
+  "grid.showLangAndUnknown": "Afficher seulement les versions en {{language}} et les inconnues",
+  "grid.showLangOnly": "Afficher seulement les versions en {{language}}",
+  "grid.showAllLanguages": "Afficher toutes les langues",
+  "regions.preferredLanguage": "Langue préférée",
+  "regions.preferredLanguageHint": "Les versions en {{language}} passent d'abord, dans l'ordre des régions ci-dessous ; les autres suivent. Une région monolingue compte pour sa langue.",
+  "regions.noLanguage": "Aucune : l'ordre des régions décide seul.",
+  "grid.countFiltered": "{{shown}} sur {{total}}",
+  "grid.downloadedSuffix": " téléchargés",
+  "grid.inLanguageSuffix": " en {{language}}",
+  "grid.noMatch": "Rien dans ce groupe ne correspond au filtre. Start / le compteur ouvre le menu pour le changer.",
+  "tile.open": "Ouvrir",
+  "tile.versionIn": "Une version en {{language}}",
+  "settings.languageFirst": "{{language}} d'abord.",
+  "settings.followingRomm": "Suit RomM",
+  "grid.languageFilter": "Filtre de langue",
+  "game.languageVersion": "Version en {{language}}"
 }

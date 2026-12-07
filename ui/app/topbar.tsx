@@ -3,10 +3,10 @@ import { t } from "./i18n";
 import { Focusable, GamepadButton, ModalRoot, host, showModal } from "@ludo/host";
 import { toaster } from "./toast";
 import { V2 } from "./theme";
-import { FaBookmark, FaChartBar, FaClock, FaCheck, FaChevronDown, FaCog, FaDownload, FaExternalLinkAlt, FaFilter, FaGamepad, FaHome, FaMicrochip, FaPlay, FaPowerOff, FaPuzzlePiece, FaRegClock, FaSearch, FaSync, FaTrash } from "react-icons/fa";
+import { FaBookmark, FaChartBar, FaClock, FaCheck, FaChevronDown, FaCog, FaDownload, FaExternalLinkAlt, FaFilter, FaGamepad, FaHome, FaLanguage, FaMicrochip, FaPlay, FaPowerOff, FaPuzzlePiece, FaRegClock, FaSearch, FaSync, FaTrash } from "react-icons/fa";
 import { getAccountUsername, getAvatar, getImage, getRetrodeckButtonEnabled, getRetrodeckLogo, refreshFromRomm } from "./rpc";
 import { NavId, libNavigate } from "./nav";
-import { Bumper, ProgressRing, UserMenuRow, MODAL_SCRIM_INSET} from "./kit";
+import { Bumper, PickerModal, ProgressRing, UserMenuRow, MODAL_SCRIM_INSET} from "./kit";
 import { useDownloadGlimpse, _clearStale} from "./status";
 import { _forceGamepadFocus } from "./shell";
 import { _broadcastLibRefresh } from "./events";
@@ -571,13 +571,15 @@ export function UserMenuModal({ username, role, avatar, closeModal }:
 // account dropdown (UserMenuModal). Opened from the games-count rail. Holds
 // "Sync/Download missing" and the destructive "Remove downloaded" (arm →
 // confirm, matching the game-tile delete affordance).
-export function CollectionActionsModal({ title, isCollection, isVirtual, isLocal, isSynced, missing, downloaded, syncing, platformSlug, downloadedOnly, onToggleDownloadedOnly, onSyncMissing, onToggleSync, onRemove, closeModal }:
+export function CollectionActionsModal({ title, isCollection, isVirtual, isLocal, isSynced, missing, downloaded, syncing, platformSlug, downloadedOnly, onToggleDownloadedOnly, languageFilter, languageName, onSetLanguageFilter, onSyncMissing, onToggleSync, onRemove, closeModal }:
   {
     title: string; isCollection: boolean; isVirtual: boolean; isSynced: boolean;
     /** Ludo's own collection (Installed): nothing to sync, download or remove as a whole. */
     isLocal?: boolean;
     missing: number; downloaded: number; syncing: boolean; platformSlug?: string;
     downloadedOnly?: boolean; onToggleDownloadedOnly?: () => void;
+    /** The grids' language filter, when a language is preferred: off, with the unknowns, strict. */
+    languageFilter?: 'off' | 'lenient' | 'strict'; languageName?: string; onSetLanguageFilter?: (v: 'off' | 'lenient' | 'strict') => void;
     onSyncMissing: () => void; onToggleSync: () => void; onRemove: () => void; closeModal?: () => void;
   }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -630,6 +632,27 @@ export function CollectionActionsModal({ title, isCollection, isVirtual, isLocal
             <UserMenuRow icon={<FaFilter size={13} />}
               label={downloadedOnly ? t('grid.showAll') : t('grid.showDownloadedOnly')}
               onSelect={() => { closeModal?.(); onToggleDownloadedOnly(); }} />
+          )}
+          {/* The language filter: a picker of its three settings, the current one
+              marked. Installed has it too: what is here is still worth sorting by
+              what one can read. */}
+          {onSetLanguageFilter && languageName && (
+            <UserMenuRow icon={<FaLanguage size={14} />}
+              label={languageFilter === 'off' ? t('grid.showAllLanguages')
+                : languageFilter === 'lenient' ? t('grid.showLangAndUnknown', { language: languageName })
+                : t('grid.showLangOnly', { language: languageName })}
+              onSelect={() => {
+                closeModal?.();
+                showModal(
+                  <PickerModal title={t('grid.languageFilter')} items={([
+                    ['off', t('grid.showAllLanguages')],
+                    ['lenient', t('grid.showLangAndUnknown', { language: languageName })],
+                    ['strict', t('grid.showLangOnly', { language: languageName })],
+                  ] as ['off' | 'lenient' | 'strict', string][]).map(([v, label]) => ({
+                    key: v, label, active: languageFilter === v, onSelect: () => onSetLanguageFilter(v),
+                  }))} />,
+                );
+              }} />
           )}
           {!isLocal && (
             <UserMenuRow

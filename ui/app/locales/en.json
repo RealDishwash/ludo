@@ -939,6 +939,21 @@
   "grid.games_other": "{{count}} games",
   "grid.showAll": "Show all games",
   "grid.showDownloadedOnly": "Show downloaded only",
-  "grid.countDownloaded": "{{shown}} of {{total}} downloaded",
-  "grid.noneDownloaded": "Nothing from this group is downloaded. Start / the count opens the menu to show all games."
+  "common.none": "None",
+  "grid.showLangAndUnknown": "Show {{language}} and unknown only",
+  "grid.showLangOnly": "Show {{language}} only",
+  "grid.showAllLanguages": "Show all languages",
+  "regions.preferredLanguage": "Preferred language",
+  "regions.preferredLanguageHint": "Versions in {{language}} come first, in the region order below; the others follow it. A one-language region counts as its language.",
+  "regions.noLanguage": "None: the region order alone decides.",
+  "grid.countFiltered": "{{shown}} of {{total}}",
+  "grid.downloadedSuffix": " downloaded",
+  "grid.inLanguageSuffix": " in {{language}}",
+  "grid.noMatch": "Nothing from this group matches the filter. Start / the count opens the menu to change it.",
+  "tile.open": "Open",
+  "tile.versionIn": "A version in {{language}}",
+  "settings.languageFirst": "{{language}} first.",
+  "settings.followingRomm": "Following RomM",
+  "grid.languageFilter": "Language filter",
+  "game.languageVersion": "Version in {{language}}"
 }

@@ -3,7 +3,7 @@ import { toaster } from "../toast";
 import { V2, DEVICE_COLORS, fmtBytes, fmtPlayTime, fmtReleaseDate, formatEta, formatSpeed } from "../theme";
 import { FaBan, FaWrench, FaChevronDown, FaChevronRight, FaBookmark, FaBoxOpen, FaCheckCircle, FaClock, FaClone, FaCloudUploadAlt, FaCopy, FaDownload, FaFolder, FaLayerGroup, FaPlay, FaPuzzlePiece, FaRedo, FaSync, FaTimes, FaTrash, FaUndo, FaUnlink, FaExclamationTriangle, FaExternalLinkAlt, FaLink, FaMicrochip, FaUsers, FaBook, FaImages, FaSteam, FaCheck, FaEllipsisH} from "react-icons/fa";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { t } from "../i18n";
+import { t, tLanguage } from "../i18n";
 import { V2Focus, V2_FOCUS_STYLE, v2Page } from "../focus";
 import { peekDetail, storeDetail } from "../detailcache";
 import { deleteGame, downloadGame, getGameDetail, refreshGameMetadata, getLocalDiscs, getRaEarned, getSaveHistory, getSaveScreenshot, restoreSaveVersion, getLocalSiblings, getRegionOrder, getDefaultVersion, setDefaultVersion, getSwitchAddOns, setSwitchAddOnEnabled, setSwitchDlc, setSwitchUpdate, fetchSwitchAddOn, getGamePlayTime } from "../rpc";
@@ -19,7 +19,7 @@ import { DocumentViewer } from "../reader";
 import { ScreenshotViewer } from "../shots";
 import { viewerOpen } from "../glass";
 import { MdVerified } from "react-icons/md";
-import { getLibGameHolder, getLibGameOrigin, libCacheSetDownloaded, openGameById} from "../libcache";
+import { getLibGameHolder, getLibGameOrigin, getPrefLang, libCacheSetDownloaded, openGameById} from "../libcache";
 import { cannotLaunch, runLaunch, useResumable } from "../launch";
 import { standaloneFor, useEmulatorStatus } from "../emulator";
 import { LocalDisc, discDisplayLabel, openDiscPicker, openRegionPicker, versionParts } from "../tiles";
@@ -27,7 +27,7 @@ import { useSaveActivityFor } from "../status";
 import { SwitchDlcModal, addOnLabel, fetchLabel, openUpdatePicker, runEdenChange, useFetchProgress } from "../switchAddOns";
 import { SwitchModPackagesSection } from "../switchModPackages";
 import { useGameSteamShortcut } from "../steamShortcut";
-import { openingVersion, regionRank as rankRegion, regionRanks, sortByRank } from "../versionOrder";
+import { gameLanguage, openingVersion, regionRanks, sortByRank, speaks, versionRank as rankVersion } from "../versionOrder";
 import { MDI, Mdi, VersionPill, type Version } from "../versionPill";
 import { openGameMenu } from "../gameMenu";
 // One game, in full: the hero art, the actions, and the four metadata tabs.
@@ -1824,20 +1824,28 @@ export function GameDetailPage() {
 
   // The version switcher beside Download / Play: the version the buttons act
   // on, which versions are on disk, and the one marked default in RomM.
-  // The library's main version leads; the rest follow Settings ▸ Region order.
-  const [regionRank, setRegionRank] = useState<Record<string, number>>({});
-  const rankLoad = useRef<Promise<Record<string, number>> | null>(null);
+  // The library's main version leads; the rest follow Settings ▸ Region order,
+  // the versions that speak its preferred language first.
+  type Ranking = { ranks: Record<string, number>; lang: string };
+  const [regionRank, setRegionRank] = useState<Ranking>({ ranks: {}, lang: '' });
+  const rankLoad = useRef<Promise<Ranking> | null>(null);
   const loadRanks = () => rankLoad.current ??= getRegionOrder()
-    .then((r: any) => { const rk = regionRanks(r?.success ? r.order : []); setRegionRank(rk); return rk; })
-    .catch(() => ({}));
-  const versionRank = (v: Version, rk = regionRank) => rankRegion(versionParts(v.file).region, rk);
+    .then((r: any) => {
+      const rk = { ranks: regionRanks(r?.success ? r.order : []), lang: r?.success ? String(r.language || '') : '' };
+      setRegionRank(rk); return rk;
+    })
+    .catch(() => ({ ranks: {}, lang: '' }));
+  const versionRank = (v: Version, rk = regionRank) => {
+    const p = versionParts(v.file);
+    return rankVersion(p.region, p.langCodes, rk.ranks, rk.lang);
+  };
   const versions: Version[] = !game || !isMultiRegion ? [] : [
     { rom_id: game.rom_id, name: detail?.name || game.name,
       file: game.file_name?.replace(/\.[^.]+$/, ''), ext: game.file_name?.match(/\.([^.]+)$/)?.[1] },
     ...sortByRank(((game.sibling_roms || []) as any[]).map((s): Version => ({
       rom_id: s.rom_id, name: s.name, file: s.fs_name_no_ext, ext: s.fs_extension })), (v) => versionRank(v)),
   ];
-  const rankOf = (id: number, rk: Record<string, number>) => {
+  const rankOf = (id: number, rk: Ranking) => {
     const v = versions.find((x) => x.rom_id === id);
     return v ? versionRank(v, rk) : 2e6;
   };
@@ -2006,7 +2014,14 @@ export function GameDetailPage() {
 
   // Header tag chips (RomM GameHeader): regions (info), languages (brand),
   // custom tags (neutral) — each an RTag.
+  // The preferred language leads when a version of the game speaks it and the
+  // version shown does not say so itself: the reader's question, answered
+  // before the version's own chips.
+  const prefLang = getPrefLang();
+  const prefLangChip = !!prefLang && !!game && gameLanguage(prefLang, game) === 'yes'
+    && !speaks(prefLang, (metaDetail?.languages || []) as string[], ((metaDetail?.regions || []) as string[]).join(','));
   const headerTags: { text: string; tone: 'info' | 'brand' | 'neutral' }[] = [
+    ...(prefLangChip ? [{ text: t('game.languageVersion', { language: tLanguage(prefLang) }), tone: 'brand' as const }] : []),
     ...((metaDetail?.regions || []) as string[]).map((r) => ({ text: r, tone: 'info' as const })),
     ...((metaDetail?.languages || []) as string[]).map((l) => ({ text: l, tone: 'brand' as const })),
     ...((metaDetail?.tags || []) as string[]).map((t) => ({ text: t, tone: 'neutral' as const })),
