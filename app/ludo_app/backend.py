@@ -366,6 +366,31 @@ LOG_MAX_BYTES = 1 * 1024 * 1024
 LOG_BACKUP_COUNT = 1
 
 
+
+# How long a pairing made inside the wizard keeps the library fetch held across
+# restarts. Long enough for any real walk through the remaining steps, short
+# enough that an abandoned setup releases itself.
+SETUP_HOLD_SECONDS = 30 * 60
+
+
+def _set_setup_hold(on: bool):
+    """Persist (or clear) the wizard's library-fetch hold."""
+    ds = load_decky_settings()
+    if on:
+        ds['setup_hold_until'] = time.time() + SETUP_HOLD_SECONDS
+    elif 'setup_hold_until' not in ds:
+        return
+    else:
+        ds.pop('setup_hold_until', None)
+    save_decky_settings(ds)
+
+
+def _setup_hold_active() -> bool:
+    try:
+        return float(load_decky_settings().get('setup_hold_until') or 0) > time.time()
+    except (TypeError, ValueError):
+        return False
+
 def _make_log_handler():
     handler = logging.handlers.RotatingFileHandler(
         str(log_file), maxBytes=LOG_MAX_BYTES, backupCount=LOG_BACKUP_COUNT)
@@ -1177,6 +1202,13 @@ class LudoBackend:
         self._platform_slug_to_name = {}
         self._syncing_steam_collections = set()
         logging.info("Ludo starting...")
+        # A restart in the middle of the wizard (a reboot, a plugin update)
+        # would otherwise lose the in-memory hold and walk the library before
+        # the platform switches are set. The persisted mark expires, so a setup
+        # abandoned after pairing can't park the library for good.
+        if _setup_hold_active():
+            self._defer_library_fetch = True
+            logging.info("Setup was in progress at shutdown — keeping the library fetch held")
         self._start_sync()
         # After _start_sync: the settings manager it builds is what the prefs
         # are read from.
@@ -2301,7 +2333,12 @@ class LudoBackend:
                 and not self._library_auto_update())
 
             reconciled = None
+            # The wizard's hold covers this walk too: with a library already
+            # on disk (a re-pair, or a wizard reopened), connecting re-walked
+            # every platform the switches had touched before the user had
+            # finished choosing them.
             if (not skip_fetch and not hold_for_consent
+                    and not self._defer_library_fetch
                     and self._available_games and self._snapshot_fetched_at
                     and self._library_platform_totals):
                 # Claimed for the same reason the fetch below claims it: this
@@ -2713,7 +2750,13 @@ class LudoBackend:
         # Checked here rather than inside connect so reconnects — every wake
         # from sleep — only pay a settings read, and the one walk per week
         # starts after startup settles, off the connect path itself.
+        # Not while the setup wizard holds the library fetch: on a fresh pairing
+        # no walk has ever been stamped, so the backstop is always "due", and
+        # it walked the whole library before the user reached the platform
+        # switches that exist to trim it. finish_onboarding() runs the real
+        # fetch; the backstop gets its turn at a later connect.
         if (self._romm_client and self._romm_client.authenticated
+                and not self._defer_library_fetch
                 and self._library_auto_update()
                 and self._weekly_full_refresh_due()):
             threading.Thread(target=self._run_weekly_full_refresh, daemon=True,
@@ -3272,6 +3315,7 @@ class LudoBackend:
         check rather than re-walking.
         """
         try:
+            _set_setup_hold(False)
             if not self._defer_library_fetch:
                 return {'success': True, 'started': False}
             self._defer_library_fetch = False
@@ -3319,6 +3363,7 @@ class LudoBackend:
         # pairing, which would otherwise sit with the fetch parked until the
         # next plugin load.
         self._defer_library_fetch = False
+        _set_setup_hold(False)
 
         # One refresh at a time. Two buttons could already start concurrent
         # refreshes — the header one and the account-menu one each tracked only
@@ -5727,7 +5772,8 @@ class LudoBackend:
             return {'success': False, 'message': str(e)}
 
     async def install_emulator(self):
-        """Start installing RetroArch (per-user flatpak) in the background.
+        """Start installing the emulator for this machine — RetroDECK, or
+        RetroArch on ARM — as a per-user flatpak, in the background.
 
         Returns as soon as the work is queued; the UI polls
         emulator_install_state() for progress. Blocking here instead would hold
@@ -5775,7 +5821,9 @@ class LudoBackend:
 
             def run():
                 try:
-                    r = ra.install_emulator(progress_callback=progress)
+                    # RetroDECK where it exists, RetroArch where it can't (ARM).
+                    r = ra.install_emulator(progress_callback=progress,
+                                            app_id=support.get('app_id'))
                     self._emu_install['installed'] = bool(r.get('success'))
                     self._emu_install['error'] = None if r.get('success') else r.get('message')
                     if r.get('success'):
@@ -6356,6 +6404,7 @@ class LudoBackend:
 
             ds = load_decky_settings()
             ds['needs_onboarding'] = True
+            ds.pop('setup_hold_until', None)
             save_decky_settings(ds)
 
             logging.info(f"Reset complete: {deleted_roms} ROM(s), {deleted_bios} BIOS file(s), "
@@ -6416,6 +6465,7 @@ class LudoBackend:
 
             ds = load_decky_settings()
             ds['needs_onboarding'] = True
+            ds.pop('setup_hold_until', None)
             save_decky_settings(ds)
 
             logging.info(f"Logged out of RomM (wipe_data={wipe_data})")
@@ -6953,7 +7003,10 @@ class LudoBackend:
                 and (settings.get('RomM', 'client_token', '')
                      or (settings.get('RomM', 'username')
                          and settings.get('RomM', 'password')))
-                and not ds_before.get('needs_onboarding'))
+                and not ds_before.get('needs_onboarding')
+                # Re-pairing from inside the wizard (Back to Connect after a
+                # first pairing) is still setup: the platform step hasn't run.
+                and not (self._defer_library_fetch or _setup_hold_active()))
             # A re-pair replaces the token; the one it replaces is revoked
             # below, once sync has stopped using it, so re-pairing doesn't
             # leave a live token behind each time.
@@ -6994,6 +7047,7 @@ class LudoBackend:
             # would finish (or be minutes into) exactly the work those switches
             # exist to avoid. finish_onboarding() lifts this.
             self._defer_library_fetch = not already_set_up
+            _set_setup_hold(self._defer_library_fetch)
             self._start_sync()
             _record_activity('account', 'Signed in', url)
             # 'paired' is reported separately from 'success' because the two mean
@@ -8732,6 +8786,11 @@ class LudoBackend:
         startup (the stamp only happens on success).
         """
         time.sleep(10)
+        # The hold can be set during the sleep (pairing from a profile that was
+        # already set up starts the wizard's platform step afresh).
+        if self._defer_library_fetch:
+            logging.info("Weekly full refresh skipped: setup in progress")
+            return
         try:
             result = asyncio.run(self.refresh_from_romm(force_full_refresh=True))
             if result.get('success'):

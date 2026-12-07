@@ -11611,32 +11611,58 @@ class RetroArchInterface:
     # prompt — there is nowhere to answer one from in Gaming Mode.
     FLATHUB_REPO_URL = 'https://dl.flathub.org/repo/flathub.flatpakrepo'
     RETROARCH_APP_ID = 'org.libretro.RetroArch'
+    RETRODECK_APP_ID = 'net.retrodeck.retrodeck'
+
+    def retrodeck_exists_here(self):
+        """Whether RetroDECK can be installed on this machine at all. Flathub
+        publishes it for x86_64 Linux only, so on an ARM handheld recommending
+        it sends the user looking for something that isn't there."""
+        import platform as _plat
+        return (sys.platform == 'linux'
+                and (_plat.machine() or '').lower() in ('x86_64', 'amd64'))
+
+    def emulator_install_target(self):
+        """The app id Ludo installs on this machine: RetroDECK first, RetroArch
+        where RetroDECK cannot exist (ARM). Both are flatpaks from Flathub; Ludo
+        supports and is tested against nothing else."""
+        return (self.RETRODECK_APP_ID if self.retrodeck_exists_here()
+                else self.RETROARCH_APP_ID)
 
     def emulator_install_support(self):
-        """{'available': bool, 'reason': str} — whether Ludo can install an
-        emulator for the user.
+        """{'available', 'reason', 'flatpak', 'retrodeck', 'app_id', 'name'} —
+        whether Ludo can install an emulator for the user, and what the UI words
+        its advice from.
 
-        Only RetroArch, and only via a per-user flatpak. RetroDECK is
-        deliberately excluded: ~10 GB with its own first-run wizard, which is a
-        decision to make in its own UI, not a button in ours.
+        One per-user flatpak: emulator_install_target() picks which. 'name' is
+        its display name, so the UI never names an emulator this machine can't
+        have. 'flatpak' is whether the flatpak command exists; 'retrodeck' is
+        whether RetroDECK exists for this machine (see retrodeck_exists_here).
+        Without flatpak there is no install to point anyone at — the reason
+        says that, and names no distro package.
         """
+        app_id = self.emulator_install_target()
+        name = self._INSTALL_LABELS[app_id]
+        facts = {'flatpak': bool(shutil.which('flatpak')),
+                 'retrodeck': self.retrodeck_exists_here(),
+                 'app_id': app_id, 'name': name}
+
+        def no(reason):
+            return {'available': False, 'reason': reason, **facts}
+
         if sys.platform != 'linux':
-            return {'available': False,
-                    'reason': 'Automatic install is Linux-only'}
+            return no('Automatic install is Linux-only')
         if self.retroarch_executable:
-            return {'available': False, 'reason': 'An emulator is already installed'}
-        if not shutil.which('flatpak'):
-            return {'available': False,
-                    'reason': 'flatpak is not available on this system'}
+            return no('An emulator is already installed')
+        if not facts['flatpak']:
+            return no('Flatpak is not installed')
         # --user installs land in $HOME/.local/share/flatpak. Running as root
         # would put them in /root, invisible to the user who has to launch them.
         try:
             if hasattr(os, 'geteuid') and os.geteuid() == 0:
-                return {'available': False,
-                        'reason': 'Ludo is running as root — install RetroArch from Discover instead'}
+                return no(f'Ludo is running as root — install {name} from Discover instead')
         except Exception:
             pass
-        return {'available': True, 'reason': ''}
+        return {'available': True, 'reason': '', **facts}
 
     # `flatpak install` writes progress as a redrawn line, so percentages arrive
     # as bare "NN%" tokens rather than discrete lines.
@@ -11661,8 +11687,9 @@ class RetroArchInterface:
     _SIZE_UNITS = {'bytes': 1, 'b': 1, 'kb': 1000, 'mb': 1000 ** 2,
                    'gb': 1000 ** 3, 'tb': 1000 ** 4}
 
-    def _probe_install_size(self, env):
-        """Ask flatpak what the RetroArch install would download, without
+    def _probe_install_size(self, env, app_id=None):
+        """Ask flatpak what the install of `app_id` (RetroArch when not given)
+        would download, without
         downloading it: answer "n" to the confirmation prompt and read the ref
         table it prints first.
 
@@ -11680,7 +11707,8 @@ class RetroArchInterface:
         import subprocess
         try:
             p = subprocess.run(
-                ['flatpak', 'install', '--user', 'flathub', self.RETROARCH_APP_ID],
+                ['flatpak', 'install', '--user', 'flathub',
+                 app_id or self.RETROARCH_APP_ID],
                 input='n\n', capture_output=True, text=True, timeout=120, env=env)
         except Exception as e:
             print(f"⚠️  Could not measure the download size: {e}")
@@ -11699,8 +11727,13 @@ class RetroArchInterface:
             sizes.append(int(n * self._SIZE_UNITS.get(m.group(2).lower(), 1)))
         return sum(sizes), sizes
 
-    def install_emulator(self, progress_callback=None):
-        """Install RetroArch as a per-user flatpak.
+    def install_emulator(self, progress_callback=None, app_id=None):
+        """Install an emulator as a per-user flatpak.
+
+        `app_id` is RETROARCH_APP_ID or RETRODECK_APP_ID. It defaults to
+        RetroArch, not to emulator_install_target(): this module is shared, and
+        a caller written before RetroDECK was installable must keep getting what
+        it asked for. Ludo passes the target explicitly.
 
         Blocking; run it off the UI thread. progress_callback receives
         (phase, pct, detail, done_bytes, total_bytes) — or (phase, pct, detail)
@@ -11719,6 +11752,15 @@ class RetroArchInterface:
                     'status': self.emulator_status()}
 
         import subprocess
+
+        app_id = app_id or self.RETROARCH_APP_ID
+        if app_id not in (self.RETROARCH_APP_ID, self.RETRODECK_APP_ID):
+            return {'success': False, 'message': f'Not an emulator Ludo installs: {app_id}',
+                    'status': self.emulator_status()}
+        if app_id == self.RETRODECK_APP_ID and not self.retrodeck_exists_here():
+            return {'success': False, 'message': 'RetroDECK is not available for this device',
+                    'status': self.emulator_status()}
+        name = self._INSTALL_LABELS[app_id]
 
         env = self._host_subprocess_env()
 
@@ -11763,9 +11805,9 @@ class RetroArchInterface:
         #    but whether the KDE runtime rides along (another ~1 GB) depends on
         #    what this machine already has. A few seconds here buys a real
         #    "X of Y MB" instead of a hardcoded guess.
-        total_bytes, step_sizes = self._probe_install_size(env)
+        total_bytes, step_sizes = self._probe_install_size(env, app_id)
         if total_bytes:
-            print(f"📦 RetroArch install: {total_bytes / 1000 ** 2:.0f} MB to download")
+            print(f"📦 {name} install: {total_bytes / 1000 ** 2:.0f} MB to download")
 
         # 3. The install itself. Hundreds of MB plus the runtime, so the timeout
         #    is generous and progress is streamed rather than waited on.
@@ -11776,8 +11818,8 @@ class RetroArchInterface:
         # ever show an indeterminate bar. stdin is closed below, so an
         # unanticipated prompt fails fast instead of hanging for the deadline.
         cmd = ['flatpak', 'install', '--user', '-y',
-               'flathub', self.RETROARCH_APP_ID]
-        print(f"📦 Installing RetroArch: {' '.join(cmd)}")
+               'flathub', app_id]
+        print(f"📦 Installing {name}: {' '.join(cmd)}")
         try:
             proc = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -11872,10 +11914,10 @@ class RetroArchInterface:
         status = self.refresh_installation()
         if not status.get('installed'):
             return {'success': False,
-                    'message': 'RetroArch installed but could not be detected — try restarting Ludo',
+                    'message': f'{name} installed but could not be detected — try restarting Ludo',
                     'status': status}
-        print("✅ RetroArch installed")
-        return {'success': True, 'message': 'RetroArch installed', 'status': status}
+        print(f"✅ {name} installed")
+        return {'success': True, 'message': f'{name} installed', 'status': status}
 
     def core_download_support(self):
         """{'available': bool, 'reason': str, 'kind': str} — whether downloading

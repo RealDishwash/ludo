@@ -33,7 +33,7 @@ import { lastLaunchedRomId } from "../launch";
 import { CollectionActionsModal, NAV_ORDER, UserMenuModal, V2NavBar, useNavChrome } from "../topbar";
 import { v2Page, V2Focus } from "../focus";
 import { _dlActive, onProgress, progressOf, runCollectionBatch, useBatchJob, watchProgress } from "../downloads";
-import { EmuStalePath, InstallProgressBar, installSize, loadEmulatorStatus, publishEmulatorStatus, startEmulatorInstall, useEmulatorInstall, useEmulatorStatus } from "../emulator";
+import { EmuStalePath, InstallProgressBar, emulatorAdvice, installSize, loadEmulatorStatus, publishEmulatorStatus, startEmulatorInstall, useEmulatorInstall, useEmulatorStatus } from "../emulator";
 import { useVirtualGrid } from "../virtual-grid";
 // The library: home, platforms, collections, search, and the grid underneath.
 //
@@ -465,19 +465,16 @@ export function EmulatorBanner() {
     finally { setFixing(false); }
   };
 
+  const advice = emulatorAdvice(status);
   const body = install.active
-    ? [install.phase || 'Installing RetroArch',
+    ? [install.phase || `Installing ${advice.name}`,
        installSize(install),
        install.detail,
        'You can keep browsing while it runs.']
       .filter(Boolean).join(' · ')
     : status.installed
       ? copy.body
-      : status.install.available
-        ? 'Downloading and syncing still work — you just need an emulator to play. Installing RetroArch takes a few minutes.'
-        // Can't install from here (Windows, no flatpak, running as root): say why
-        // rather than offering a button that can only fail.
-        : `Downloading and syncing still work, but playing needs RetroArch or RetroDECK — ${status.install.reason || 'install one to play'}.`;
+      : advice.text;
 
   return (
     <div style={{ padding: '4px 20px 12px' }}>
@@ -495,7 +492,7 @@ export function EmulatorBanner() {
         </div>
         <div style={{ flex: '1 1 auto', minWidth: 0 }}>
           <div style={{ fontSize: '14px', fontWeight: 700 }}>
-            {install.active ? 'Installing RetroArch'
+            {install.active ? `Installing ${advice.name}`
               : status.installed ? copy.title
                 : 'No emulator installed'}
           </div>
@@ -520,7 +517,7 @@ export function EmulatorBanner() {
               <>
                 {status.install.available && (
                   <GameActionButton variant="emphasized" onClick={startEmulatorInstall}
-                    label="Install RetroArch" icon={<FaDownload size={14} />} />
+                    label={`Install ${advice.name}`} icon={<FaDownload size={14} />} />
                 )}
                 <GameActionButton variant="surface" onClick={() => libNavigate('/romm-sync-cores')}
                   icon={<FaChevronRight size={15} />} />
@@ -1353,10 +1350,11 @@ export function OfflineBanner({ status }: { status: any }) {
       : 'Your device is online but the RomM server isn’t responding. Check that it’s running and reachable.';
   }
 
+  const short = window.innerHeight < 500;
   return (
     <div style={{
       display: 'flex', alignItems: 'center', gap: '10px',
-      margin: '0 16px 8px', padding: '8px 12px',
+      margin: '0 16px 8px', padding: short ? '6px 12px' : '8px 12px',
       background: V2.surface, border: `1px solid ${V2.borderStrong}`,
       borderRadius: V2.radiusMd, fontSize: '12px',
     }}>
@@ -1364,9 +1362,14 @@ export function OfflineBanner({ status }: { status: any }) {
         width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0,
         background: dot, boxShadow: `0 0 6px ${dot}`,
       }} />
+      {/* On a short screen (RG556, 480 CSS px) title and detail share a line,
+          wrapping only when the text doesn't fit: a fixed two-line banner
+          pushed the first shelf far enough down that focusing it scrolled
+          this banner under the sticky nav bar. */}
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontWeight: 600, color: V2.fg }}>{title}</div>
-        <div style={{ color: V2.fgMuted, marginTop: '1px' }}>{detail}</div>
+        <span style={{ fontWeight: 600, color: V2.fg, display: short ? 'inline' : 'block' }}>{title}</span>
+        {short ? <span style={{ color: V2.fgMuted }}> · </span> : null}
+        <span style={{ color: V2.fgMuted, marginTop: '1px', display: short ? 'inline' : 'block' }}>{detail}</span>
         {conn !== 'connecting' && pending > 0 && (
           <div style={{ color: V2.brandHover, marginTop: '4px', fontWeight: 600 }}>
             {pending === 1 ? '1 game waiting to sync' : `${pending} games waiting to sync`}
