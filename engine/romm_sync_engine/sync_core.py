@@ -7719,6 +7719,17 @@ class RetroArchInterface:
             '3DO': ['opera', '4do'],
             'Microsoft - MSX': ['bluemsx', 'fmsx'],
             'Commodore - Amiga': ['puae', 'fsuae'],
+            # RomM's own names and slugs for these, which none of the entries above
+            # spell and the keyword map below does not cover. No Xbox here
+            # although the buildbot ships xemu: it needs a boot ROM, a flash BIOS
+            # and a disk image Ludo can't provide, and its saves live inside that
+            # image, so it waits for full support rather than launch-only.
+            'Nintendo 3DS': ['citra'],
+            '3ds': ['citra'],
+            'n3ds': ['citra'],
+            'Nintendo Wii U': ['cemu'],
+            'Wii U': ['cemu'],
+            'wiiu': ['cemu'],
         }
         
         # Mapping from RomM emulator names to RetroArch save directory names
@@ -9481,6 +9492,10 @@ class RetroArchInterface:
             # exact map above does not hold.
             'dreamcast': ['flycast', 'redream'],
             'wii': ['dolphin'],
+            # Both spellings RomM uses, so that 'wii' above is dropped for the
+            # Wii U, which Dolphin does not run: Cemu does, standalone.
+            'wii u': ['cemu'],
+            'wiiu': ['cemu'],
             'gamecube': ['dolphin'],
             'saturn': ['beetle_saturn', 'mednafen_saturn', 'yabasanshiro', 'yabause', 'kronos'],
             'master system': ['genesis_plus_gx', 'picodrive'],
