@@ -7501,7 +7501,8 @@ class LudoBackend:
                 # good local screenshot for the whole _STATE_MISS_TTL.
                 return None
             try:
-                _, state = auto.latest_state_slot(g, core)
+                _, state = auto.latest_state_slot(
+                    g, core, auto_state=self._save_state_on_quit_pref())
             except Exception:
                 state = None
             if state is not None and self._retroarch:
@@ -12536,7 +12537,7 @@ class LudoBackend:
             logging.error(f"set_resume_state_enabled error: {e}")
             return False
 
-    def _resume_entry_slot(self, game: dict, core: str = None):
+    def _resume_entry_slot(self, game: dict, core: str = None, auto_state: bool = True):
         """RetroArch slot number to boot into for this game, or None.
 
         None whenever anything is missing — no sync manager, no state on disk —
@@ -12548,7 +12549,7 @@ class LudoBackend:
         if auto is None:
             return None
         try:
-            slot, path = auto.latest_state_slot(game, core)
+            slot, path = auto.latest_state_slot(game, core, auto_state=auto_state)
             if path is None:
                 logging.info(f"resume: no save state on disk for "
                              f"{game.get('name', 'this game')} — normal launch")
@@ -12565,6 +12566,55 @@ class LudoBackend:
         except Exception as e:
             logging.warning(f"could not resolve a state to resume: {e}")
             return None
+
+    # -----------------------------------------------------------------------
+    # Save a state when a game closes
+    # -----------------------------------------------------------------------
+
+    @staticmethod
+    def _save_state_on_quit_choice():
+        """The user's own choice in Ludo, or None until they make one."""
+        try:
+            v = load_decky_settings().get('save_state_on_quit')
+            return None if v is None else bool(v)
+        except Exception as e:
+            logging.error(f"save_state_on_quit read error: {e}")
+            return None
+
+    def _save_state_on_quit_pref(self):
+        """The choice made in Ludo; until there is one, what RetroArch or
+        RetroDECK already does (off when its config doesn't say)."""
+        choice = self._save_state_on_quit_choice()
+        if choice is not None:
+            return choice
+        try:
+            return bool(self._retroarch and self._retroarch.saves_state_on_quit())
+        except Exception as e:
+            logging.error(f"savestate_auto_save read error: {e}")
+            return False
+
+    async def get_save_state_on_quit(self):
+        """Whether RetroArch saves a state each time a game closes."""
+        return self._save_state_on_quit_pref()
+
+    async def set_save_state_on_quit(self, enabled: bool):
+        try:
+            settings = load_decky_settings()
+            settings['save_state_on_quit'] = bool(enabled)
+            save_decky_settings(settings)
+            return bool(enabled)
+        except Exception as e:
+            logging.error(f"set_save_state_on_quit error: {e}")
+            return not enabled
+
+    def _resume_slot_for_launch(self, game, core, resume):
+        """The state to boot into, with the save-on-quit choice handed to the
+        launch. No choice made in Ludo: the overlay leaves RetroArch's own
+        setting alone. A state saved on quit is resumed while saving is on."""
+        if self._retroarch:
+            self._retroarch.save_state_on_quit = self._save_state_on_quit_choice()
+        on = self._save_state_on_quit_pref()
+        return self._resume_entry_slot(game, core, auto_state=on) if resume else None
 
     async def launch_game(self, rom_id: int, disc: str = None, sibling_rom_id: int = None,
                           resume: bool = False):
@@ -12713,7 +12763,7 @@ class LudoBackend:
             # Resolved AFTER the sync: the state to resume into may be the one
             # that just came down from the server, and reconcile has to have
             # filed it under the launching core first.
-            entry_slot = self._resume_entry_slot(g, core) if resume else None
+            entry_slot = self._resume_slot_for_launch(g, core, resume)
             # Off the event loop: it waits to see whether the emulator survives.
             ok, msg = await asyncio.get_event_loop().run_in_executor(
                 None, lambda: self._retroarch.launch_game(
@@ -13646,7 +13696,7 @@ class LudoBackend:
                 core = await self._pre_launch_sync(g, launch_path)
             except SaveConflictPending as c:
                 return {'success': False, 'save_conflict': c.conflict}
-            entry_slot = self._resume_entry_slot(g, core) if resume else None
+            entry_slot = self._resume_slot_for_launch(g, core, resume)
             cmd, err = self._retroarch.build_launch_command(
                 Path(launch_path), platform_name, entry_slot=entry_slot,
                 platform_slug=self._platform_slug_for(g),

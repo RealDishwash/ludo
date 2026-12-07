@@ -9798,7 +9798,8 @@ class RetroArchInterface:
         # went without them. --appendconfig layers a small file over the
         # config for this run, which needs no config to already exist.
         overlay = self._launch_overlay_config(
-            None if 'retrodeck' in self.retroarch_executable.lower() else core_path)
+            None if 'retrodeck' in self.retroarch_executable.lower() else core_path,
+            load_auto_state=entry_slot == self.AUTO_STATE_SLOT)
         if overlay:
             cmd.extend(['--appendconfig', overlay])
 
@@ -9831,7 +9832,9 @@ class RetroArchInterface:
         # Boot into a state. Appended last so it survives every branch above,
         # and only when a slot was actually resolved — RetroArch fails the
         # launch outright if the entry state file isn't there.
-        if entry_slot is not None:
+        # The state saved on quit has no slot number: the overlay's autoload
+        # opens it instead.
+        if entry_slot is not None and entry_slot != self.AUTO_STATE_SLOT:
             cmd.extend(['--entryslot', str(int(entry_slot))])
         return cmd, None
 
@@ -10282,8 +10285,25 @@ class RetroArchInterface:
             return ''
         return self.MENU_TOGGLE_L3_R3
 
-    def _launch_overlay_config(self, core_path=None):
+    # latest_state_slot's slot for "<rom>.state.auto", the state RetroArch
+    # writes on quit. It has no number for --entryslot; only RetroArch's own
+    # autoload opens it.
+    AUTO_STATE_SLOT = 'auto'
+
+    # Set by the host app from its setting: True/False makes RetroArch save
+    # (or not) a state each time a game closes. None, the default, leaves
+    # RetroArch's own savestate_auto_save as the user set it.
+    save_state_on_quit = None
+
+    def saves_state_on_quit(self):
+        """RetroArch's (or RetroDECK's) own savestate_auto_save, off if unset."""
+        return self._retroarch_cfg_value('savestate_auto_save').lower() == 'true'
+
+    def _launch_overlay_config(self, core_path=None, load_auto_state=False):
         """Write the per-launch config overlay and return its path, or ''.
+
+        `load_auto_state` boots into the state saved on quit, for a launch
+        that resumes and found it to be the newest.
 
         `core_path` is the host path of the core being launched. When it lies
         outside RetroArch's configured libretro_directory, the overlay points
@@ -10317,6 +10337,13 @@ class RetroArchInterface:
             combo = self._menu_toggle_combo()
             if combo:
                 lines.append(f'input_menu_toggle_gamepad_combo = "{combo}"')
+            # For this session only (OVERLAY_RESTORE_KEYS): a launch without
+            # them leaves both as the user has them in RetroArch.
+            if self.save_state_on_quit is not None:
+                on = 'true' if self.save_state_on_quit else 'false'
+                lines.append(f'savestate_auto_save = "{on}"')
+            if load_auto_state:
+                lines.append('savestate_auto_load = "true"')
             own = self._profile_save_dirs()
             if own:
                 for path in own.values():
@@ -10342,7 +10369,8 @@ class RetroArchInterface:
     # Network commands and save sorting are left: Ludo wants those permanent.
     OVERLAY_RESTORE_KEYS = ('system_directory', 'libretro_directory',
                             'input_menu_toggle_gamepad_combo',
-                            'savefile_directory', 'savestate_directory')
+                            'savefile_directory', 'savestate_directory',
+                            'savestate_auto_save', 'savestate_auto_load')
     OVERLAY_RESTORE_FILE = 'ludo-launch.restore.json'
 
     @staticmethod
@@ -15170,15 +15198,18 @@ class AutoSyncManager:
             target_dir = core_dir if (mode == 'core' and core_dir) else base
         return base, target_dir, stem
 
-    def latest_state_slot(self, game, core_name=None):
+    def latest_state_slot(self, game, core_name=None, auto_state=True):
         """(slot, path) of this game's most recent save state, or (None, None).
 
         Only looks where the imminent launch will read from, since that is the
         only place RetroArch's --entryslot can load from; call it AFTER
         reconcile_game_states, which is what puts the newest copy of each slot
         there. Slot numbering matches RetroArch's own: "<stem>.state" is 0,
-        "<stem>.stateN" is N. ".state.auto" is skipped — RetroArch loads that
-        one itself when autoload is on, and it has no slot number to pass.
+        "<stem>.stateN" is N. ".state.auto", the one RetroArch saves on quit,
+        is RetroArchInterface.AUTO_STATE_SLOT: it has no number to pass, and
+        the launch turns RetroArch's autoload on for it instead. With
+        ``auto_state`` False it is skipped, for a host that leaves autoload
+        to the user's own RetroArch setting.
         """
         try:
             _, target_dir, _ = self.state_location_for_game(game, core_name)
@@ -15209,9 +15240,12 @@ class AutoSyncManager:
                     tail = f.name[f.name.lower().rindex('.state'):]
                 else:
                     continue
-                m = re.match(r'^\.state(\d*)$', tail, re.IGNORECASE)
+                m = re.match(r'^\.state(\d*|\.auto)$', tail, re.IGNORECASE)
                 if not m:
                     continue
+                if not auto_state and m.group(1):
+                    if not m.group(1).isdigit():
+                        continue
                 mtime = f.stat().st_mtime
                 if mtime > newest_mtime:
                     newest, newest_mtime = f, mtime
@@ -15221,8 +15255,12 @@ class AutoSyncManager:
                     # file is named after something else aborts the launch.
                     # The path is still returned — the Continue-playing
                     # screenshot only needs the picture, not a slot.
-                    slot = ((int(m.group(1)) if m.group(1) else 0)
-                            if match == stems[0] else None)
+                    if match != stems[0]:
+                        slot = None
+                    elif m.group(1).lower() == '.auto':
+                        slot = RetroArchInterface.AUTO_STATE_SLOT
+                    else:
+                        slot = int(m.group(1)) if m.group(1) else 0
             return slot, newest
         except Exception as e:
             print(f"⚠️  Could not resolve the latest save state: {e}")
