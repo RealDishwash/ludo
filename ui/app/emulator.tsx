@@ -1,5 +1,6 @@
 import { emulatorInstallState, getEmulatorStatus, getPlatformSync, installEmulator, refreshFromRomm, setPlatformSync } from "./rpc";
 import { useEffect, useRef, useState } from "react";
+import { t } from "./i18n";
 import { toaster } from "./toast";
 import { _broadcastLibRefresh } from "./events";
 import { PlatformIcon, V2SettingsRow, V2Switch } from "./kit";
@@ -65,9 +66,9 @@ export type EmuStatus = {
 export function emulatorAdvice(status: EmuStatus | null): { name: string; text: string } {
   const i = status?.install;
   const name = i?.name || 'RetroDECK';
-  const need = `${name} is needed to play games.`;
+  const need = t('emu.neededToPlay', { name });
   if (!i || i.available) return { name, text: need };
-  if (i.flatpak === false) return { name, text: `To play games you'll need ${name}, which Ludo installs through Flatpak. Set up Flatpak on this device and Ludo will take it from there.` };
+  if (i.flatpak === false) return { name, text: t('emu.needsFlatpak', { name }) };
   return { name, text: i.reason ? `${need} ${i.reason}.` : need };
 }
 
@@ -198,8 +199,8 @@ export function _pollInstall() {
           toaster.toast({
             title: emulatorAdvice(_emuStatus).name,
             body: fixed.length
-              ? `Installed, and pointed ${fixed.join(' and ').toLowerCase()} at it.`
-              : 'Installed',
+              ? t('emuInstall.installedPointed', { what: fixed.join(` ${t('firmware.and')} `).toLowerCase() })
+              : t('port.installed'),
           });
         }
       }
@@ -208,13 +209,13 @@ export function _pollInstall() {
 }
 
 export async function startEmulatorInstall() {
-  _publishInstall({ active: true, phase: 'Starting…', pct: null, detail: '', error: null, bytesDone: null, bytesTotal: null });
+  _publishInstall({ active: true, phase: t('firmware.starting'), pct: null, detail: '', error: null, bytesDone: null, bytesTotal: null });
   try {
     const r = await installEmulator();
     if (!r?.success) {
-      _publishInstall({ active: false, phase: '', pct: null, detail: '', error: r?.message || 'Could not start the install', bytesDone: null, bytesTotal: null });
+      _publishInstall({ active: false, phase: '', pct: null, detail: '', error: r?.message || t('emuInstall.couldNotStart'), bytesDone: null, bytesTotal: null });
       // The wizard's Emulator step renders install.error itself.
-      if (!_wizardOpen) toaster.toast({ title: emulatorAdvice(_emuStatus).name, body: r?.message || 'Could not start the install' });
+      if (!_wizardOpen) toaster.toast({ title: emulatorAdvice(_emuStatus).name, body: r?.message || t('emuInstall.couldNotStart') });
       return;
     }
     _pollInstall();
@@ -396,22 +397,22 @@ export function usePlatformSync() {
 export function PlatformSyncList({ sync }: { sync: ReturnType<typeof usePlatformSync> }) {
   const { rows, off, loading, connected, unavailable, saving, toggle } = sync;
   if (loading) {
-    return <V2SettingsRow icon={<FaLayerGroup size={16} />} title="Reading your platforms…" />;
+    return <V2SettingsRow icon={<FaLayerGroup size={16} />} title={t('platforms.reading')} />;
   }
   if (!connected) {
     return <V2SettingsRow icon={<FaLayerGroup size={16} />}
-      title="Not connected to RomM"
-      subtitle="Connect to RomM to choose which platforms to sync." />;
+      title={t('bios.notConnected')}
+      subtitle={t('platforms.connectToChoose')} />;
   }
   if (unavailable) {
     return <V2SettingsRow icon={<FaLayerGroup size={16} />}
-      title="Couldn’t read your platforms"
-      subtitle="Your server didn’t answer. Retrying…" />;
+      title={t('platforms.couldNotRead')}
+      subtitle={t('bios.serverNoAnswer')} />;
   }
   if (!rows.length) {
     return <V2SettingsRow icon={<FaLayerGroup size={16} />}
-      title="No platforms on the server"
-      subtitle="Add one in RomM and it’ll show up here." />;
+      title={t('platforms.noneOnServer')}
+      subtitle={t('platforms.noneOnServerHint')} />;
   }
   return (
     <>
@@ -424,10 +425,10 @@ export function PlatformSyncList({ sync }: { sync: ReturnType<typeof usePlatform
             icon={<PlatformIcon slug={row.slug} size={28} />}
             title={row.name}
             subtitle={saving.has(row.slug)
-              ? 'Saving…'
+              ? t('folders.saving')
               : isOff
-                ? `Not syncing — ${count} game${row.rom_count === 1 ? '' : 's'} left on RomM.`
-                : `${count} game${row.rom_count === 1 ? '' : 's'}`}
+                ? t('platforms.notSyncing', { count: row.rom_count, n: count })
+                : t('platforms.gamesCount', { count: row.rom_count, n: count })}
             onClick={() => toggle(row.slug)}
             right={<V2Switch checked={!isOff} />} />
         );
