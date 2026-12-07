@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please report security issues **privately**, through GitHub's
-[private vulnerability reporting](https://github.com/Covin90/ludo/security/advisories/new)
+[private vulnerability reporting](https://github.com/rommapp/ludo/security/advisories/new)
 (the Security tab → Report a vulnerability). Don't open a public issue for
 anything exploitable.
 
