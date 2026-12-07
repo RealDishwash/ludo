@@ -181,6 +181,7 @@ cp "${SCRIPT_DIR}/LICENSE"                 "${TMP_DIR}/${PLUGIN_NAME}/"
 cp "${SCRIPT_DIR}/main.py"                 "${TMP_DIR}/${PLUGIN_NAME}/"
 cp "${SCRIPT_DIR}/dist/index.js"           "${TMP_DIR}/${PLUGIN_NAME}/dist/"
 cp "${SCRIPT_DIR}/dist/index.js.map"       "${TMP_DIR}/${PLUGIN_NAME}/dist/"
+cp -r "${SCRIPT_DIR}/dist/assets"          "${TMP_DIR}/${PLUGIN_NAME}/dist/"   # the flag font
 # Copy all py_modules (the ludo_app backend, the romm_sync_engine sync core, and
 # bundled dependencies like requests and watchdog). -L dereferences the
 # ludo_app and romm_sync_engine dev symlinks, vendoring both into the zip — the

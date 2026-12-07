@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { Focusable, showModal } from "@ludo/host";
-import { FaChevronLeft, FaGlobe, FaGripLines, FaLanguage } from "react-icons/fa";
+import { Focusable } from "@ludo/host";
+import { FaChevronLeft, FaChevronRight, FaGlobe, FaGripLines, FaLanguage } from "react-icons/fa";
 import { v2Page } from "../focus";
-import { GameActionButton, PickerModal, ScrollFade, V2CardRow, V2SettingsSection, V2Switch } from "../kit";
-import { libBack } from "../nav";
+import { GameActionButton, ScrollFade, V2CardRow, V2SettingsSection, V2Switch } from "../kit";
+import { libBack, libNavigate } from "../nav";
 import { _broadcastLibRefresh } from "../events";
-import { setPrefLang } from "../libcache";
-import { t, tLanguage } from "../i18n";
-import { getRegionOrder, rebuildLibrary, setPreferredLanguage, setRegionOrder } from "../rpc";
+import { getPrefLang, getPrefLangFollowsUi } from "../libcache";
+import { getLocale, t, tLanguage } from "../i18n";
+import { setRegionOrder } from "../rpc";
+import { regroupAfterOrderChange } from "../prefLang";
+import { cachedRegionOrder, loadRegionOrder, rememberRegionOrderChange } from "../regionOrder";
 import { _forceGamepadFocus } from "../shell";
 import { V2 } from "../theme";
+import { EMOJI_FONT, languageFlag } from "../tiles";
 import { toaster } from "../toast";
 
 // Settings ▸ Region order: which version a game opens with when it has several.
@@ -28,6 +31,10 @@ const flag = (name: string) => {
   return code ? String.fromCodePoint(...[...code].map((c) => 0x1F1E6 + c.charCodeAt(0) - 65)) : '🌐';
 };
 
+// Set on the way to the Preferred language page, so coming back lands on its row.
+let _focusPrefLangOnMount = false;
+export function returnToPreferredLanguageRow() { _focusPrefLangOnMount = true; }
+
 function moved(list: string[], name: string, to: number) {
   const out = list.filter((n) => n !== name);
   out.splice(Math.max(0, Math.min(to, out.length)), 0, name);
@@ -35,52 +42,44 @@ function moved(list: string[], name: string, to: number) {
 }
 
 export function RegionsPage() {
-  const [loaded, setLoaded] = useState<any>(null);
-  const [follow, setFollow] = useState(true);
-  const [order, setOrder] = useState<string[]>([]);
+  // The remembered order paints at once; the backend's answer replaces it.
+  const [loaded, setLoaded] = useState<any>(() => cachedRegionOrder());
+  const [follow, setFollow] = useState<boolean>(() => cachedRegionOrder()?.follow ?? true);
+  const [order, setOrder] = useState<string[]>(() => cachedRegionOrder()?.order ?? []);
   const [held, setHeld] = useState<string | null>(null);
-  // The language a version has to speak to come first, '' for none. Walked
-  // with the row: none, then each language the backend knows.
-  const [lang, setLang] = useState('');
   const beforeLift = useRef<string[]>([]);
   const dragEndedAt = useRef(0);
   const rows = useRef<Record<string, HTMLElement | null>>({});
-  const latest = useRef({ follow, order, loaded, lang });
-  latest.current = { follow, order, loaded, lang };
+  const latest = useRef({ follow, order, loaded });
+  latest.current = { follow, order, loaded };
 
   useEffect(() => {
-    getRegionOrder().then((r: any) => {
+    loadRegionOrder().then((r: any) => {
       if (!r?.success) return;
-      setLoaded(r); setFollow(r.follow); setOrder(r.order); setLang(String(r.language || ''));
+      setLoaded(r); setFollow(r.follow); setOrder(r.order);
     }).catch(() => { });
     // Saved on the way out rather than per move: a new order means re-reading
     // the library, and rearranging four regions shouldn't start that four times.
     return () => {
-      const { follow: f, order: o, loaded: l, lang: g } = latest.current;
+      const { follow: f, order: o, loaded: l } = latest.current;
       if (!l) return;
-      const orderChanged = !(f === l.follow && (f || o.join() === l.order.join()));
-      const langChanged = g !== String(l.language || '');
-      if (!orderChanged && !langChanged) return;
-      Promise.all([orderChanged ? setRegionOrder(f ? [] : o) : null,
-                   langChanged ? setPreferredLanguage(g).then(() => setPrefLang(g)) : null])
-        .then(() => rebuildLibrary())
-        .then(() => {
-          toaster.toast({ title: t('regions.saved'), body: t('regions.savedBody') });
+      if (f === l.follow && (f || o.join() === l.order.join())) return;
+      rememberRegionOrderChange({ follow: f, order: f ? [...(l.server || []), ...o.filter((n: string) => !(l.server || []).includes(n))] : o });
+      setRegionOrder(f ? [] : o)
+        .then(() => regroupAfterOrderChange())
+        .then((body) => {
+          toaster.toast({ title: t('regions.saved'), body });
           _broadcastLibRefresh();
         })
         .catch((e: any) => toaster.toast({ title: t('regions.notSaved'), body: String(e?.message ?? e) }));
     };
   }, []);
-  const languages: { code: string; name: string }[] = loaded?.languages || [];
-  const langName = lang ? tLanguage(lang) : '';
-  // A picker, not a cycle: three or twenty values are read in one look, and the
-  // page stays where it is.
-  const pickLang = () => showModal(
-    <PickerModal title={t('regions.preferredLanguage')} items={[
-      { key: '', label: t('common.none'), active: lang === '', onSelect: () => setLang('') },
-      ...languages.map((l) => ({ key: l.code, label: tLanguage(l.code), active: lang === l.code, onSelect: () => setLang(l.code) })),
-    ]} />,
-  );
+  const lang = getPrefLang();
+  const followsUi = getPrefLangFollowsUi();
+  const langName = followsUi ? t('regions.sameAsLudo', { language: tLanguage(getLocale()) }) : lang ? tLanguage(lang) : '';
+  const langFlag = followsUi ? languageFlag(getLocale()) : languageFlag(lang);
+  const focusLangRow = useRef(_focusPrefLangOnMount).current;
+  useEffect(() => { _focusPrefLangOnMount = false; }, []);
 
   // While a region is lifted the pad's normal focus walk is the move: landing on
   // a neighbour swaps with it, and focus goes straight back to the lifted row.
@@ -113,14 +112,18 @@ export function RegionsPage() {
         {t('regions.intro')}
       </div>
       <div style={{ borderRadius: V2.radiusCard, background: V2.surface, border: `1px solid ${V2.border}`, overflow: 'hidden', marginBottom: '20px' }}>
-        <V2CardRow first
+        <V2CardRow first autoFocus={focusLangRow}
           icon={<FaLanguage size={16} />}
           title={t('regions.preferredLanguage')}
           subtitle={langName
-            ? t('regions.preferredLanguageHint', { language: langName })
+            ? t('regions.preferredLanguageHint', { language: tLanguage(followsUi ? getLocale() : lang) })
             : t('regions.noLanguage')}
-          onClick={() => { setHeld(null); pickLang(); }}
-          right={<span style={{ fontSize: '13px', color: V2.fgMuted }}>{langName || t('common.none')}</span>} />
+          onClick={() => { setHeld(null); libNavigate("/romm-sync-preferred-language"); }}
+          right={<span style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: V2.fgMuted }}>
+            {langFlag && <span style={{ fontFamily: EMOJI_FONT }}>{langFlag}</span>}
+            {langName || t('common.none')}
+            <FaChevronRight size={12} style={{ color: V2.fgFaint }} />
+          </span>} />
         <V2CardRow divider last
           icon={<FaGlobe size={16} />}
           title={t('regions.useRomm')}
@@ -175,7 +178,7 @@ function RegionRow({ name, rank, editable, held, setRef, onActivate, onFocused, 
     }}>
       <div style={{ width: '32px', height: '32px', borderRadius: V2.radiusMd, display: 'flex', alignItems: 'center', justifyContent: 'center', background: V2.bgElevated, color: V2.brandHover, fontSize: '13px', fontWeight: 700 }}>{rank}</div>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: '14px', fontWeight: 600 }}>{flag(name)} {name}</div>
+        <div style={{ fontSize: '14px', fontWeight: 600 }}><span style={{ fontFamily: EMOJI_FONT }}>{flag(name)}</span> {name}</div>
         {held && <div style={{ fontSize: '12px', color: V2.fgMuted }}>{t('regions.moving')}</div>}
       </div>
       {editable && (

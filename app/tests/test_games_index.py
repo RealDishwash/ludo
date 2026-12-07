@@ -490,3 +490,48 @@ async def test_launch_local_discovery_appends_and_invalidates_cached_index(
     assert after[3]['file_name'] == '3.rom'
     assert backend._games_index() is after
     assert games.walks == walks_after_launch + 1
+
+
+@pytest.mark.parametrize('grouped', [True, False])
+async def test_quick_update_of_a_multi_version_tile_rereads_its_platform(
+        backend, monkeypatch, tmp_path, grouped):
+    """A quick update carries only the changed rows, so a changed tile arrives
+    without its other versions. Merged as it came, the game lost its versions
+    (the picker, the language chip, regroup_library) until its platform was
+    next re-read; now that re-read is asked for straight away. A game with one
+    version has nothing to lose and costs no re-read."""
+    forced = []
+    first = [dict(row(2), sibling_roms=[{'id': 5}]), dict(row(5), sibling_roms=[{'id': 2}])] \
+        if grouped else [row(2)]
+    rows = first
+
+    def get_roms(**kwargs):
+        from romm_sync_engine.sync_core import RomMClient
+        c = RomMClient.__new__(RomMClient)
+        c._region_ranks = {}
+        return c._group_sibling_roms([dict(r) for r in rows]), len(rows)
+
+    backend._romm_client = SimpleNamespace(
+        authenticated=True, get_collections=lambda **k: [], get_roms=get_roms,
+        count_roms=lambda: 2, last_fetch_incomplete=False)
+    monkeypatch.setattr(backend, '_probe_platform_baselines', lambda: {7: 2})
+    monkeypatch.setattr(backend, '_disabled_platforms', lambda: set())
+
+    def reconcile(**k):
+        forced.append(k.get('force_platforms'))
+        return {'checked': 1, 'walked': [], 'incomplete': False,
+                'added': 0, 'removed': 0, 'updated': 0}
+
+    monkeypatch.setattr(backend, '_reconcile_platforms', reconcile)
+
+    async def status():
+        return {'message': 'Ready'}
+
+    monkeypatch.setattr(backend, 'get_service_status', status)
+    monkeypatch.setattr(backend_mod, '_resolve_download_path',
+                        lambda directory, slug, name, listing=None: (tmp_path / name, False))
+    assert (await backend.refresh_from_romm(force_full_refresh=True))['success']
+    assert set(backend._games_index()) == {2}
+    rows = [dict(row(2, 'New cover'), sibling_roms=[{'id': 5}] if grouped else [])]
+    assert (await backend.refresh_from_romm())['success']
+    assert forced[-1] == ({7} if grouped else None)

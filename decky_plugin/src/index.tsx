@@ -19,9 +19,11 @@ import { definePlugin } from "@decky/api";
 import { ROMM_ICON } from "./romm-icon";
 
 import { startApp } from "./app";
+import { loadFlagFont } from "./flag-font";
 import { QuickAccessPanel, QuickAccessTitle } from "./quick-access";
 
 export default definePlugin(() => {
+  loadFlagFont();
   const app = startApp();
   return {
     name: "Ludo",

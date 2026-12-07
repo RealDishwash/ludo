@@ -23,6 +23,7 @@
   "regions.moving": "Moving: up and down to place, A to drop",
   "regions.saved": "Region order saved",
   "regions.savedBody": "Updating your library from RomM.",
+  "regions.savedLocalBody": "Your library now shows the versions in this order.",
   "regions.notSaved": "Region order not saved",
   "settings.language": "Language",
   "settings.languageHint": "The interface's language on this device.",
@@ -950,10 +951,11 @@
   "grid.downloadedSuffix": " downloaded",
   "grid.inLanguageSuffix": " in {{language}}",
   "grid.noMatch": "Nothing from this group matches the filter. Start / the count opens the menu to change it.",
-  "tile.open": "Open",
   "tile.versionIn": "A version in {{language}}",
   "settings.languageFirst": "{{language}} first.",
-  "settings.followingRomm": "Following RomM",
   "grid.languageFilter": "Language filter",
-  "game.languageVersion": "Version in {{language}}"
+  "game.languageVersion": "Version in {{language}}",
+  "regions.sameAsLudo": "Same as Ludo ({{language}})",
+  "regions.sameAsLudoHint": "Follows Ludo's language: change it in Settings and this changes too.",
+  "regions.preferredLanguageIntro": "Versions in this language come first when a game has several."
 }

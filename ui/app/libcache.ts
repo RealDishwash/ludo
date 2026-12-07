@@ -99,6 +99,17 @@ export function setPrefLang(code: string) {
   try { if (code) localStorage.setItem(_LS_PREF_LANG, code); else localStorage.removeItem(_LS_PREF_LANG); } catch { }
 }
 
+// Whether the preferred language follows Ludo's own language (Settings ▸
+// Language). The backend only ever holds a language code: this device sends
+// it the interface's language whenever that changes (see syncPrefLangToUi).
+const _LS_PREF_LANG_UI = 'romm:prefLangFollowsUi';
+export function getPrefLangFollowsUi(): boolean {
+  try { return localStorage.getItem(_LS_PREF_LANG_UI) === '1'; } catch { return false; }
+}
+export function setPrefLangFollowsUi(on: boolean) {
+  try { if (on) localStorage.setItem(_LS_PREF_LANG_UI, '1'); else localStorage.removeItem(_LS_PREF_LANG_UI); } catch { }
+}
+
 // The grids' language filter, in the preferred language: off; the games with
 // a version in it plus those that say nothing about languages (lenient); or
 // only the former (strict). One setting for every grid, like downloadedOnly.

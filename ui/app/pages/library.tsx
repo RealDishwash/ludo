@@ -2,7 +2,7 @@ import { LibGame, LibGroup } from "../types";
 import { viewerOpen } from "../glass";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment } from "react";
 import { t, tLanguage, useLocale } from "../i18n";
-import { deleteCollectionRoms, getConfig, getMostPlayed, getRecapDue, dismissRecap, playTimeSyncIfDue, getHomeData, getLibraryGames, getLibraryGroups, getRegionOrder, getResumeStateEnabled, getServiceStatus, repairEmulatorPaths, searchGames, toggleCollectionSync, checkLibraryStale, refreshFromRomm} from "../rpc";
+import { deleteCollectionRoms, getConfig, getMostPlayed, getRecapDue, dismissRecap, playTimeSyncIfDue, getHomeData, getLibraryGames, getLibraryGroups, getResumeStateEnabled, getServiceStatus, repairEmulatorPaths, searchGames, toggleCollectionSync, checkLibraryStale, refreshFromRomm} from "../rpc";
 import { CardRow, CollectionTile, GameTile, PlatformTile, _resumeStatesPref, _setResumeStatesPref, _stateThumbListeners, _stateThumbs, loadStateThumbs, tileElFor} from "../tiles";
 import { _autoFocusFirstRef, _forceGamepadFocus, _gpFocusEl, playSteamSound, returnFocusRomId, setReturnFocusTarget, useAutoFocus } from "../shell";
 import { Bumper, GameActionButton, PickerModal, V2SearchField, useEtaFromPct, Shimmer} from "../kit";
@@ -29,6 +29,9 @@ import { BiosPage } from "./bios";
 import { DownloadsPage } from "./downloads";
 import { PlatformsPage } from "./platforms";
 import { RegionsPage } from "./regions";
+import { LanguagesPage, PreferredLanguagePage } from "./languages";
+import { syncPrefLangToUi } from "../prefLang";
+import { loadRegionOrder } from "../regionOrder";
 import { PlayTimePage } from "./playtime";
 import { _LS_REOPEN_HOME } from "../storage";
 import { lastLaunchedRomId } from "../launch";
@@ -1506,9 +1509,15 @@ export function LibraryRootPage() {
   const [stack, setStack] = useState<LibView[]>([]);
   // The preferred language, for the tiles' chip and the grids' filter. The
   // remembered value paints first; the backend's answer corrects it.
+  // With "Same as Ludo" on, a change of interface language carries over.
+  const uiLocale = useLocale();
   useEffect(() => {
-    getRegionOrder().then((r: any) => { if (r?.success) setPrefLang(String(r.language || '')); }).catch(() => { });
-  }, []);
+    loadRegionOrder().then((r: any) => {
+      if (!r?.success) return;
+      setPrefLang(String(r.language || ''));
+      syncPrefLangToUi(String(r.language || ''));
+    }).catch(() => { });
+  }, [uiLocale]);
   const viewRef = useRef<HTMLDivElement | null>(null);
   const tabsRef = useRef<HTMLDivElement | null>(null);
   // The game whose detail page is on top, so backing out lands on its tile.
@@ -1683,6 +1692,8 @@ export function LibraryRootPage() {
           {top === 'downloads' && <DownloadsPage />}
           {top === 'platforms' && <PlatformsPage />}
           {top === 'regions' && <RegionsPage />}
+          {top === 'languages' && <LanguagesPage />}
+          {top === 'preflang' && <PreferredLanguagePage />}
           {top === 'playtime' && <PlayTimePage />}
         </div>
       )}

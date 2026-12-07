@@ -39,6 +39,7 @@ export const getRegionOrder = callable<[], any>("get_region_order");
 export const setRegionOrder = callable<[string[]], any>("set_region_order");
 export const setPreferredLanguage = callable<[string], any>("set_preferred_language");
 export const rebuildLibrary = callable<[], any>("rebuild_library");
+export const regroupLibrary = callable<[], any>("regroup_library");
 // Re-reads one platform and reconciles that slice. Takes a slug (what the
 // platform groups are keyed by) or a numeric id.
 export const resyncPlatform = callable<[string], any>("resync_platform");

@@ -50,6 +50,9 @@ import { NAV_MAINTAIN_X, _tileFocusScrub } from "./scrub";
 // and every other corner badge follows it — a white platform chip sitting
 // beside black region/disc/flag chips on the same cover reads as two unrelated
 // systems rather than one set of badges.
+/** A language code's flag ("fr" -> 🇫🇷), '' when there is none. */
+export function languageFlag(code: string): string { return LANGUAGE_EMOJI[(code || '').toLowerCase()] || ''; }
+
 const LANGUAGE_EMOJI: Record<string, string> = {
   af: '🇿🇦', afrikaans: '🇿🇦',
   ar: '🇦🇪', arabic: '🇦🇪',

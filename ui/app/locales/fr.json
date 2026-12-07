@@ -23,6 +23,7 @@
   "regions.moving": "Déplacement : haut et bas pour placer, A pour déposer",
   "regions.saved": "Ordre des régions enregistré",
   "regions.savedBody": "Mise à jour de votre bibliothèque depuis RomM.",
+  "regions.savedLocalBody": "Votre bibliothèque affiche désormais les versions dans cet ordre.",
   "regions.notSaved": "Ordre des régions non enregistré",
   "settings.language": "Langue",
   "settings.languageHint": "La langue de l'interface sur cet appareil.",
@@ -369,7 +370,7 @@
   "activity.clear": "Effacer",
   "settings.regionHint": "Avec quelle version un jeu s'ouvre.",
   "settings.thisDevice": "Cet appareil",
-  "settings.followingRomm": "Selon RomM",
+  "settings.followingRomm": "Suit RomM",
   "settings.refetching": "Relecture de la bibliothèque",
   "settings.refetchingBody": "Tout est relu depuis RomM. Cela peut prendre quelques minutes.",
   "settings.refetchFailed": "Échec de la relecture",
@@ -950,10 +951,11 @@
   "grid.downloadedSuffix": " téléchargés",
   "grid.inLanguageSuffix": " en {{language}}",
   "grid.noMatch": "Rien dans ce groupe ne correspond au filtre. Start / le compteur ouvre le menu pour le changer.",
-  "tile.open": "Ouvrir",
   "tile.versionIn": "Une version en {{language}}",
   "settings.languageFirst": "{{language}} d'abord.",
-  "settings.followingRomm": "Suit RomM",
   "grid.languageFilter": "Filtre de langue",
-  "game.languageVersion": "Version en {{language}}"
+  "game.languageVersion": "Version en {{language}}",
+  "regions.sameAsLudo": "Comme Ludo ({{language}})",
+  "regions.sameAsLudoHint": "Suit la langue de Ludo : la changer dans les Paramètres change aussi celle-ci.",
+  "regions.preferredLanguageIntro": "Les versions dans cette langue passent d'abord quand un jeu en a plusieurs."
 }

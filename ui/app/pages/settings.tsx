@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { applyAppImageUpdate, getPlayTime, setMostPlayedHome, checkForUpdate, clearRecentActivity, downloadUpdate, enablePlatform, refreshFromRomm, deleteOrphanGame, getAccountUsername, getCheckOnStartup, getConfig, getFetchBenchmark, getLibraryAutoUpdate, getLoggingEnabled, getOrphanGames, getPlatformSync, getPluginVersion, getRecentActivity, getResumeStateEnabled, getSaveStateOnQuit, setSaveStateOnQuit, getRetrodeckButtonEnabled, getSteamTileStatus, getUpdateChannel, getVirtualCollectionsVisible, getScreenshotMode, setScreenshotModeRpc, isDebugMode, logout, rebuildLibrary, setCheckOnStartup, setLibraryAutoUpdate, setResumeStateEnabled, setRetrodeckButtonEnabled, setSteamTile, setSyncIndicatorRpc, setUpdateChannel, setVirtualCollectionsVisibleRpc, timeColdFetch, updateLoggingEnabled, getSyncIndicator} from "../rpc";
-import { getRegionOrder } from "../rpc";
-import { LOCALES, detectedLocale, getLocale, getLocaleSetting, setLocaleSetting, t, tLanguage } from "../i18n";
-import { GameActionButton, UpdateActionBtn, V2Button, V2Segment, V2SettingsRow, V2SettingsSection, V2Switch, _gameLabel, V2CardRow, RSwitchTrack, PickerModal} from "../kit";
+import { cachedRegionOrder, loadRegionOrder } from "../regionOrder";
+import { LOCALES, detectedLocale, getLocaleSetting, t, tLanguage } from "../i18n";
+import { EMOJI_FONT } from "../tiles";
+import { GameActionButton, UpdateActionBtn, V2Button, V2Segment, V2SettingsRow, V2SettingsSection, V2Switch, _gameLabel, V2CardRow, RSwitchTrack} from "../kit";
 import { V2, fmtAgo, fmtBytes, fmtPlayTime } from "../theme";
 import { FaGlobe, FaBell, FaLanguage, FaBookmark, FaBug, FaCameraRetro, FaCheck, FaCheckCircle, FaChevronDown, FaChevronLeft, FaChevronRight, FaClock, FaCloudUploadAlt, FaDownload, FaExternalLinkAlt, FaGithub, FaHistory, FaLayerGroup, FaPlay, FaRedo, FaRegWindowMaximize, FaStopwatch, FaSync, FaTimes, FaTimesCircle, FaTrash, FaUndo, FaWifi, FaExclamationTriangle, FaSave, FaUser} from "react-icons/fa";
-import { Focusable, Navigation, host, showModal } from "@ludo/host";
+import { Focusable, Navigation, host } from "@ludo/host";
 import { toaster, notificationPrefs, saveNotificationPrefs, loadNotificationPrefs } from "../toast";
 import { useAutoFocus } from "../shell";
 import { _broadcastLibRefresh } from "../events";
@@ -31,15 +32,17 @@ import { _resumeStatesPref, _setResumeStatesPref } from "../tiles";
 // minutes are how people describe a fetch. Sub-minute keeps one decimal,
 // because the difference between 3.2s and 3.8s is the whole story on a small
 // library; past a minute that precision is noise, so seconds are rounded.
-// Set when a language is picked: the remount that follows focuses the
-// Language row instead of the top of the page.
+// Set on the way to the Language page: Settings remounts when it comes back,
+// and the pad should land on the Language row, not the top of the page.
 let _focusLanguageOnMount = false;
-function pickLocale(setting: string) {
-  const before = getLocale();
-  _focusLanguageOnMount = true;
-  setLocaleSetting(setting);
-  // Same language: nothing remounts, so nothing should take the flag later.
-  if (getLocale() === before) _focusLanguageOnMount = false;
+export function returnToLanguageRow() { _focusLanguageOnMount = true; }
+
+function summarizeRegions(r: any): string {
+  if (!r?.success) return t('settings.regionHint');
+  const shown = ((r.follow ? r.server : r.order) || []).slice(0, 4).join(', ');
+  const first = r.language ? t('settings.languageFirst', { language: tLanguage(r.language) }) + ' ' : '';
+  if (shown) return `${first}${r.follow ? t('settings.followingRomm') : t('settings.thisDevice')}: ${shown}`;
+  return `${first}${t('settings.regionHint')}`;
 }
 
 function fmtFetchDuration(seconds: number | null | undefined): string {
@@ -507,15 +510,10 @@ export function SettingsPage() {
   // rather than to the top.
   const focusLanguageRow = useRef(_focusLanguageOnMount).current;
   useEffect(() => { _focusLanguageOnMount = false; }, []);
-  const [regionSummary, setRegionSummary] = useState(t('settings.regionHint'));
+  // The remembered order paints at once; the backend's answer replaces it.
+  const [regionSummary, setRegionSummary] = useState(() => summarizeRegions(cachedRegionOrder()));
   useEffect(() => {
-    getRegionOrder().then((r: any) => {
-      if (!r?.success) return;
-      const shown = (r.follow ? r.server : r.order).slice(0, 4).join(', ');
-      const first = r.language ? t('settings.languageFirst', { language: tLanguage(r.language) }) + ' ' : '';
-      if (shown) setRegionSummary(`${first}${r.follow ? t('settings.followingRomm') : t('settings.thisDevice')}: ${shown}`);
-      else if (first) setRegionSummary(`${first}${t('settings.regionHint')}`);
-    }).catch(() => { });
+    loadRegionOrder().then((r: any) => { if (r?.success) setRegionSummary(summarizeRegions(r)); }).catch(() => { });
   }, []);
   const [refetching, setRefetching] = useState(false);
   useEffect(() => {
@@ -1338,17 +1336,11 @@ export function SettingsPage() {
             icon={<FaLanguage size={16} />}
             title={t('settings.language')}
             subtitle={t('settings.languageHint')}
-            onClick={() => showModal(
-              <PickerModal title={t('settings.language')} items={[
-                { key: 'auto', label: t('settings.languageAuto', { name: LOCALES.find((l) => l.code === detectedLocale())?.name || detectedLocale() }),
-                  active: localeSetting === 'auto', onSelect: () => pickLocale('auto') },
-                ...LOCALES.map((l) => ({ key: l.code, label: l.name, active: localeSetting === l.code, onSelect: () => pickLocale(l.code) })),
-              ]} />,
-            )}
+            onClick={() => libNavigate("/romm-sync-languages")}
             right={<span style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: V2.fgMuted }}>
               {localeSetting === 'auto'
                 ? t('settings.languageAuto', { name: LOCALES.find((l) => l.code === detectedLocale())?.name || detectedLocale() })
-                : LOCALES.find((l) => l.code === localeSetting)?.name || localeSetting}
+                : <><span style={{ fontFamily: EMOJI_FONT }}>{LOCALES.find((l) => l.code === localeSetting)?.flag}</span>{LOCALES.find((l) => l.code === localeSetting)?.name || localeSetting}</>}
               <FaChevronRight size={12} style={{ color: V2.fgFaint }} />
             </span>}
           />

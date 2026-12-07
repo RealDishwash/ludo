@@ -1,6 +1,7 @@
 import { resolve } from "path";
 import alias from "@rollup/plugin-alias";
 import deckyPlugin from "@decky/rollup";
+import { readFileSync } from "fs";
 
 // `@ludo/host` is how the shared UI names the shell it runs inside; here it
 // resolves to the Decky adapter. The desktop build points the same specifier at
@@ -13,6 +14,20 @@ import deckyPlugin from "@decky/rollup";
 // must rewrite the specifier before node-resolve tries to find a package.
 export default deckyPlugin({
     plugins: [
+        // The flag font the desktop app ships (desktop/src/host/fonts). Steam
+        // brings no emoji font on every device (the RG556 has none), so flags
+        // drew as nothing there. Decky serves dist/assets at
+        // /plugins/Ludo/assets/; src/flag-font.ts loads it from there.
+        {
+            name: "ludo-flag-font",
+            generateBundle() {
+                this.emitFile({
+                    type: "asset",
+                    fileName: "assets/ludo-flags.woff2",
+                    source: readFileSync(resolve(import.meta.dirname, "../desktop/src/host/fonts/ludo-flags.woff2")),
+                });
+            },
+        },
         alias({
             entries: [
                 { find: "@ludo/host", replacement: resolve(import.meta.dirname, "src/host/index.ts") },

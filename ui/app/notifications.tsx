@@ -243,6 +243,13 @@ export const SAVE_TOAST_MIN_MS = 2600;
 // and the only sign the sync is still running disappears. A toast host is
 // global, so this follows the user wherever they go.
 export let _fetchToast: { dismiss: () => void } | null = null;
+// Fetches often come in runs (a reload, then the rebuild a setting asks for,
+// then a platform that changed meanwhile), and a toast for each is a stream of
+// pop-ups about the same wait. After a fetch that had one, the next fetches
+// stay quiet for FETCH_TOAST_QUIET_MS; one still going past that gets its toast.
+const FETCH_TOAST_QUIET_MS = 3 * 60 * 1000;
+let _fetchToastShownThisRun = false;
+let _fetchToastQuietUntil = 0;
 
 // Live handle on the save-sync toast, plus when it went up. Same shape as the
 // library-fetch toast above, and for the same reason: a toast host is global,
@@ -343,7 +350,8 @@ const checkConnection = async () => {
         // Two samples (~4s) before raising. An incremental refresh is usually
         // done inside a single tick, and a toast that appears and vanishes is
         // pure noise — only a fetch long enough to be worth narrating gets one.
-        if (!_fetchToast && _fetchSamples >= 2) {
+        if (!_fetchToast && _fetchSamples >= 2 && (_fetchToastShownThisRun || Date.now() >= _fetchToastQuietUntil)) {
+          _fetchToastShownThisRun = true;
           _fetchToastAt = Date.now();
           _fetchToast = toaster.toast({
             // A scoped walk is an update, not a load — the library is already
@@ -362,6 +370,8 @@ const checkConnection = async () => {
         }
       } else {
         _fetchSamples = 0;
+        if (_fetchToastShownThisRun) _fetchToastQuietUntil = Date.now() + FETCH_TOAST_QUIET_MS;
+        _fetchToastShownThisRun = false;
         if (_fetchToast) {
           hardDismiss(_fetchToast);
           _fetchToast = null;

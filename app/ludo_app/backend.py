@@ -169,6 +169,12 @@ settings_file = CONFIG_DIR / 'decky_settings.json'
 # tagged with the server_url so a server switch invalidates it. See _persist_snapshot /
 # _load_snapshot. SCHEMA bumps when the persisted game/collection shape changes.
 snapshot_file = CONFIG_DIR / 'library_snapshot.json'
+# Every multi-version game's versions, as regroup_library needs them. Apart
+# from the snapshot so a cold start never reads it and the live library never
+# holds it: it is needed only when the region order or preferred language
+# changes, and on a library of full regional sets it would otherwise add a
+# third to the memory Ludo keeps for the library.
+groups_file = CONFIG_DIR / 'library_groups.json'
 # 2: entries carry `regions`/`languages` for the tile's flag chips. A schema-1
 # snapshot has no flags on any row, and an incremental refresh only re-reads
 # rows RomM reports as changed — so without this bump the flags would trickle
@@ -613,6 +619,82 @@ class _FolderListing:
         return name in names
 
 
+# What a version's server row has to keep for regroup_library to choose the
+# tile again and build its entry with _game_entry, exactly as a fetch would:
+# everything _group_sibling_roms and _game_entry read. A grouped game's other
+# versions are otherwise cut down to a few fields in the snapshot, and without
+# their regions and languages a region or language change could only be
+# applied by fetching the whole library again.
+_GROUP_ROW_KEYS = ('id', 'name', 'fs_name', 'fs_name_no_ext', 'fs_extension',
+                   'fs_size_bytes', 'platform_id', 'platform_slug',
+                   'platform_custom_name', 'platform_display_name', 'platform_name',
+                   'regions', 'languages', 'path_cover_small', 'path_cover_large',
+                   'created_at', 'has_file_on_disk', 'title_id', 'save_target')
+_GROUP_FILE_KEYS = ('id', 'file_name', 'fs_name', 'file_size_bytes', 'size_bytes',
+                    'category')
+
+
+def _group_row(r):
+    """One server row cut down to _GROUP_ROW_KEYS."""
+    slim = {k: r[k] for k in _GROUP_ROW_KEYS if k in r}
+    if r.get('files'):
+        slim['files'] = [{k: f[k] for k in _GROUP_FILE_KEYS if k in f}
+                         if isinstance(f, dict) else f for f in r['files']]
+    if (r.get('rom_user') or {}).get('is_main_sibling'):
+        slim['rom_user'] = {'is_main_sibling': True}
+    return slim
+
+
+def _group_rows_for(rom):
+    """{'_group_rows', '_group_entries'} for a grouped row, else {}.
+
+    _group_rows: one slim row per version (the tile first), as the server sent
+    it. _group_entries: the union of the versions' sibling_roms entries, kept
+    once rather than on every row (each row lists every other one, so per-row
+    copies grow with the square of the group). Grouping trims the tile's own
+    sibling_roms, so the union is the only complete copy left."""
+    others = (list(rom.get('_sibling_files') or [])
+              + list(rom.get('_region_save_siblings') or []))
+    others = [r for r in others if isinstance(r, dict) and r.get('id') is not None]
+    if not others:
+        return {}
+    rows = [_group_row(r) for r in [rom] + others]
+    entries, seen = [], set()
+    for r in [rom] + others:
+        for e in (r.get('sibling_roms') or []):
+            if isinstance(e, dict) and e.get('id') not in seen:
+                seen.add(e.get('id'))
+                entries.append(e)
+    return {'_group_rows': rows, '_group_entries': entries}
+
+
+def _group_rows_restored(rows, entries):
+    """Fresh copies of a game's _group_rows, each with its sibling_roms back as
+    the server sent it, ready for _group_sibling_roms."""
+    entries = list(entries or [])
+    known = {e.get('id') for e in entries}
+    # A version no other version listed (the tile, usually): give it an entry
+    # so every row's group key covers the same ids.
+    for r in rows:
+        if r.get('id') not in known:
+            known.add(r.get('id'))
+            entries.append({'id': r.get('id'), 'name': r.get('name'),
+                            'fs_name_no_ext': r.get('fs_name_no_ext')})
+    out = []
+    # In id order: the library walk asks for order_by=id, and grouping breaks
+    # ties (two USA revisions, or no region order at all) by the order the rows
+    # came in, so this is the only order that picks what a fetch would.
+    for r in sorted(rows, key=lambda r: (not isinstance(r.get('id'), int), r.get('id') or 0)):
+        c = dict(r)
+        c['sibling_roms'] = [dict(e) for e in entries if e.get('id') != r.get('id')]
+        if c.get('files'):
+            c['files'] = [dict(f) if isinstance(f, dict) else f for f in c['files']]
+        if c.get('rom_user'):
+            c['rom_user'] = dict(c['rom_user'])
+        out.append(c)
+    return out
+
+
 def _downloaded_sibling(rom, download_dir, platform_slug, listing=None):
     """A regional/disc sibling of `rom` that is on disk, as
     (sibling_id, name, file_name, local_path), or None.
@@ -1038,6 +1120,11 @@ class LudoBackend:
     # existed with only per-component busy state between them, and the automatic
     # trigger below makes the collision routine rather than theoretical.
     _library_busy: bool = False
+    # {rom_id: slim row} from a quick update, for _persist_group_rows to write
+    # into the groups that hold those versions. A quick update fetches only the
+    # rows that changed, so it builds no group and would otherwise leave a
+    # changed version's old details in groups_file.
+    _group_row_patches: dict = {}
 
     # Per-platform server ROM counts as of the last time we walked each platform,
     # {platform_id: ungrouped count}. The reconciliation baseline: a platform
@@ -1853,6 +1940,7 @@ class LudoBackend:
         self._resume_finish()
         try:
             snapshot_file.unlink(missing_ok=True)
+            groups_file.unlink(missing_ok=True)
         except Exception as e:
             logging.warning(f"Couldn't remove library snapshot: {e}")
 
@@ -1929,6 +2017,9 @@ class LudoBackend:
                 slim.append(g)
                 continue
             g2 = dict(g)
+            # Kept in groups_file, never in the snapshot.
+            g2.pop('_group_rows', None)
+            g2.pop('_group_entries', None)
             rd = g2.get('romm_data')
             if isinstance(rd, dict) and rd.get('files'):
                 rd = dict(rd)
@@ -1946,6 +2037,7 @@ class LudoBackend:
         into the caller (a failed snapshot must not break a working session)."""
         try:
             url = self._settings.get('RomM', 'url') if self._settings else ''
+            self._persist_group_rows(url)
             data = {
                 'schema': SNAPSHOT_SCHEMA,
                 'fetched_at': datetime.now(timezone.utc).isoformat(),
@@ -1979,6 +2071,66 @@ class LudoBackend:
             logging.info(f"Persisted library snapshot ({len(data['games'])} games)")
         except Exception as e:
             logging.warning(f"Failed to persist library snapshot: {e}")
+
+    def _load_group_rows(self, url):
+        """{str(rom_id): {'rows', 'entries'}} from groups_file, or {} when it is
+        missing, unreadable or describes another server."""
+        try:
+            with open(groups_file, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(data, dict) or data.get('server_url') != url:
+            return {}
+        groups = data.get('groups')
+        return groups if isinstance(groups, dict) else {}
+
+    def _persist_group_rows(self, url):
+        """Move the version rows that fresh entries carry into groups_file.
+
+        _game_entry puts them on every multi-version entry it builds; here they
+        are merged into the file (keyed by the entry's rom_id, dropping games no
+        longer in the library) and taken off the live entries, so they are held
+        in memory only between a fetch and its snapshot. Nothing to do, and no
+        file read, when no entry carries any — the common case for the
+        throttled writes after a download or a play."""
+        games = list(self._available_games or [])
+        carried = {str(g.get('rom_id')): g for g in games
+                   if isinstance(g, dict) and '_group_rows' in g}
+        patches, self._group_row_patches = self._group_row_patches, {}
+        if not carried and not patches:
+            return
+        try:
+            groups = self._load_group_rows(url)
+            # A quick update's changed rows, into whichever groups hold them.
+            if patches:
+                for rec in groups.values():
+                    rows = rec.get('rows') or []
+                    for i, r in enumerate(rows):
+                        new = patches.get(r.get('id'))
+                        if new is not None:
+                            rows[i] = new
+            for rid, g in carried.items():
+                groups[rid] = {'rows': g.get('_group_rows') or [],
+                               'entries': g.get('_group_entries') or []}
+            live = {str(g.get('rom_id')) for g in games if isinstance(g, dict)}
+            groups = {k: v for k, v in groups.items() if k in live}
+            tmp = groups_file.with_suffix('.tmp')
+            tmp.parent.mkdir(parents=True, exist_ok=True)
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump({'server_url': url, 'groups': groups}, f,
+                          separators=(',', ':'))
+            tmp.replace(groups_file)
+        except Exception as e:
+            # Left on the entries: the next write tries again, and until then
+            # a regroup reads them from memory.
+            patches.update(self._group_row_patches)
+            self._group_row_patches = patches
+            logging.warning(f"Failed to persist library groups: {e}")
+            return
+        for g in carried.values():
+            g.pop('_group_rows', None)
+            g.pop('_group_entries', None)
 
     # Coalescing window for _persist_snapshot_throttled, seconds.
     _SNAPSHOT_THROTTLE_S = 20
@@ -3319,6 +3471,92 @@ class LudoBackend:
             logging.error(f"rebuild_library error: {e}", exc_info=True)
             return {'success': False, 'message': str(e)}
 
+    async def regroup_library(self):
+        """Choose every multi-version game's tile again, on this device.
+
+        Called after a region order or preferred language change, which used to
+        refetch the whole library just to pick different tiles. Every grouped
+        entry keeps its versions' rows (_group_rows), so this reruns the fetch's
+        own grouping and entry building on them: the result is the entry a
+        fetch would make, without the network.
+
+        {'success': False, 'needs_rebuild': True} when the library predates
+        _group_rows; the caller falls back to rebuild_library.
+        """
+        try:
+            client = self._romm_client
+            if not client:
+                return {'success': False, 'needs_rebuild': True,
+                        'message': 'Not connected to RomM'}
+            if self._library_busy:
+                return {'success': False, 'busy': True,
+                        'message': 'A library refresh is already running'}
+            started = time.monotonic()
+            result = await asyncio.get_event_loop().run_in_executor(
+                None, self._regroup_games, client)
+            if result is None:
+                return {'success': False, 'needs_rebuild': True,
+                        'message': 'Library predates local regrouping'}
+            games, changed = result
+            if changed:
+                self._available_games = games
+                self._sweep_game_steam_shortcuts(games)
+                self._persist_snapshot()
+            logging.info(f"regroup_library: {changed} tile(s) changed in "
+                         f"{time.monotonic() - started:.2f}s")
+            return {'success': True, 'changed': changed}
+        except Exception as e:
+            logging.error(f"regroup_library error: {e}", exc_info=True)
+            return {'success': False, 'needs_rebuild': True, 'message': str(e)}
+
+    def _regroup_games(self, client):
+        """(new library list, tiles changed), or None when any grouped entry
+        lacks _group_rows. Builds a new list; the live one is not touched."""
+        games = list(self._available_games or [])
+        download_dir = Path(self._settings.get('Download', 'rom_directory',
+                                                _default_roms_dir())).expanduser()
+        listing = _FolderListing()
+        stored = None
+        out, changed = [], 0
+        for g in games:
+            if not isinstance(g, dict) or not (g.get('_sibling_files')
+                                               or g.get('_region_variant_ids')
+                                               or g.get('_group_rows')):
+                out.append(g)
+                continue
+            if g.get('_group_rows'):
+                rec = {'rows': g['_group_rows'], 'entries': g.get('_group_entries')}
+            else:
+                if stored is None:
+                    stored = self._load_group_rows(
+                        self._settings.get('RomM', 'url', '') or '')
+                rec = stored.get(str(g.get('rom_id')))
+            # Missing, or not this entry's group (the file fell behind the
+            # library): only a fetch can say what the tile should be.
+            if not rec or not any(r.get('id') == g.get('rom_id')
+                                  for r in rec.get('rows') or []):
+                return None
+            rows = _group_rows_restored(rec['rows'], rec.get('entries'))
+            grouped = client._group_sibling_roms(rows)
+            if len(grouped) != 1:
+                # Grouping split it: something about these rows differs from
+                # what the fetch saw. Leave the entry as it is.
+                logging.warning(f"regroup: {g.get('rom_id')} split into "
+                                f"{len(grouped)}; kept")
+                out.append(g)
+                continue
+            main = grouped[0]
+            if main.get('id') == g.get('rom_id'):
+                out.append(g)
+                continue
+            entry = self._game_entry(main, download_dir, listing)
+            # Device-side marks a fetch carries over the same way.
+            if g.get('sync_disabled'):
+                entry['sync_disabled'] = True
+            out.append(entry)
+            changed += 1
+        return out, changed
+
     async def finish_onboarding(self):
         """Release the library fetch that pairing held back for the wizard.
 
@@ -3491,8 +3729,13 @@ class LudoBackend:
 
                         # One listing per folder for the whole pass; see _FolderListing.
                         entry_listing = _FolderListing()
+                        patches = dict(self._group_row_patches)
                         for rom in new_roms:
                             rom_id = rom.get('id')
+                            patches[rom_id] = _group_row(rom)
+                            for sib in (rom.get('_sibling_files') or []):
+                                if isinstance(sib, dict) and sib.get('id') is not None:
+                                    patches[sib['id']] = _group_row(sib)
                             game_data = self._game_entry(rom, download_dir, entry_listing)
                             # Update or add the game
                             if rom_id not in existing_games_map:
@@ -3505,8 +3748,22 @@ class LudoBackend:
                                 pid = rom.get('platform_id')
                                 if pid is not None:
                                     new_row_platforms.add(pid)
+                            elif ((existing_games_map[rom_id].get('_sibling_files')
+                                   or existing_games_map[rom_id].get('_region_variant_ids'))
+                                  and not (game_data.get('_sibling_files')
+                                           or game_data.get('_region_variant_ids'))):
+                                # A multi-version game's tile changed, and came
+                                # alone: this walk has only the changed rows, so
+                                # the entry built from it has lost its other
+                                # versions (the picker, the language chip and
+                                # regroup_library all read them). Its platform's
+                                # re-read below rebuilds the whole group.
+                                pid = rom.get('platform_id')
+                                if pid is not None:
+                                    new_row_platforms.add(pid)
                             existing_games_map[rom_id] = game_data
 
+                        self._group_row_patches = patches
                         self._available_games = list(existing_games_map.values())
                         logging.info(f"Incremental: processed {len(new_roms)} updated ROMs, "
                                    f"total games: {len(self._available_games)}")
@@ -8484,6 +8741,7 @@ class LudoBackend:
                 'title_id':        rom.get('title_id'),
                 'save_target':     rom.get('save_target'),
             },
+            **_group_rows_for(rom),
         }
 
     @staticmethod

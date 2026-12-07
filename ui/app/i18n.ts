@@ -18,9 +18,9 @@ import fr from "./locales/fr.json";
 type Dict = Record<string, string>;
 const RESOURCES: Record<string, Dict> = { en, fr };
 /** The locales the interface ships, in the order Settings walks them. */
-export const LOCALES: { code: string; name: string }[] = [
-  { code: 'en', name: 'English' },
-  { code: 'fr', name: 'Français' },
+export const LOCALES: { code: string; name: string; flag: string }[] = [
+  { code: 'en', name: 'English', flag: '🇬🇧' },
+  { code: 'fr', name: 'Français', flag: '🇫🇷' },
 ];
 const FALLBACK = 'en';
 const LS_KEY = 'romm:locale';
