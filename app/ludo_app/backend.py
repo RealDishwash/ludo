@@ -575,6 +575,30 @@ class _FolderListing:
         return name in names
 
 
+def _downloaded_sibling(rom, download_dir, platform_slug, listing=None):
+    """A regional/disc sibling of `rom` that is on disk, as
+    (sibling_id, name, file_name, local_path), or None.
+
+    Grouping folds a game's other regions into one entry, and only the main
+    file was looked for on disk: a library whose files came from elsewhere
+    (another frontend, a copy) with the French cartridge where RomM's main
+    row is the US one showed the game as not downloaded, and offered to
+    fetch a region the user already had.
+    """
+    for key in ('_sibling_files', 'sibling_roms'):
+        for sib in (rom.get(key) or []):
+            if not isinstance(sib, dict):
+                continue
+            sid = sib.get('id') or sib.get('rom_id')
+            fs_name = sib.get('fs_name')
+            if not sid or not fs_name or sid == rom.get('id'):
+                continue
+            path, found = _resolve_download_path(download_dir, platform_slug, fs_name, listing)
+            if found:
+                return sid, sib.get('name') or Path(fs_name).stem, fs_name, path
+    return None
+
+
 def _detect_multi_disc(local_path, is_downloaded):
     """Return (is_multi_disc, disc_count) for the downloaded game.
 
@@ -2083,6 +2107,13 @@ class LudoBackend:
                             is_downloaded = True
                     else:
                         g.pop('_variant_downloads', None)
+                if not is_downloaded:
+                    sib = _downloaded_sibling(g, download_dir, g.get('platform_slug'), listing)
+                    if sib:
+                        sid, sname, sfile, spath = sib
+                        self._record_variant_download(g, sid, name=sname,
+                                                      file_name=sfile, local_path=spath)
+                        is_downloaded = True
                 if is_downloaded:
                     found += 1
             except Exception as e:
@@ -2429,8 +2460,10 @@ class LudoBackend:
                 games = []
                 download_dir = Path(self._settings.get('Download', 'rom_directory',
                                                         _default_roms_dir())).expanduser()
+                # One listing per folder for the whole pass; see _FolderListing.
+                entry_listing = _FolderListing()
                 for rom in raw_games:
-                    games.append(self._game_entry(rom, download_dir))
+                    games.append(self._game_entry(rom, download_dir, entry_listing))
                 # Only a complete walk can say a game is gone. A short fetch is
                 # missing rows for reasons that have nothing to do with the
                 # server's contents, and every one of them would look deleted.
@@ -3393,9 +3426,11 @@ class LudoBackend:
                         # Create a map for fast lookup by rom_id
                         existing_games_map = {g['rom_id']: g for g in self._available_games if 'rom_id' in g}
 
+                        # One listing per folder for the whole pass; see _FolderListing.
+                        entry_listing = _FolderListing()
                         for rom in new_roms:
                             rom_id = rom.get('id')
-                            game_data = self._game_entry(rom, download_dir)
+                            game_data = self._game_entry(rom, download_dir, entry_listing)
                             # Update or add the game
                             if rom_id not in existing_games_map:
                                 added_ids += 1
@@ -3536,8 +3571,10 @@ class LudoBackend:
                     download_dir = Path(self._settings.get('Download', 'rom_directory',
                                                             _default_roms_dir())).expanduser()
 
+                    # One listing per folder for the whole pass; see _FolderListing.
+                    entry_listing = _FolderListing()
                     for rom in raw_games:
-                        games.append(self._game_entry(rom, download_dir))
+                        games.append(self._game_entry(rom, download_dir, entry_listing))
                     # Same guard as _connect_to_romm: absence only means deleted
                     # if the walk that failed to return it actually finished.
                     if not refresh_incomplete:
@@ -8137,10 +8174,12 @@ class LudoBackend:
             for rid, g in list(by_id.items()):
                 if (g.get('romm_data') or {}).get('platform_id') == pid:
                     del by_id[rid]
+            # One listing per folder for the whole pass; see _FolderListing.
+            entry_listing = _FolderListing()
             for row in rows:
                 rid = row.get('id')
                 if rid is not None:
-                    by_id[rid] = self._game_entry(row, download_dir)
+                    by_id[rid] = self._game_entry(row, download_dir, entry_listing)
                     touched_ids.add(rid)
 
             self._library_platform_totals[pid] = count
@@ -8176,7 +8215,7 @@ class LudoBackend:
         return stats
 
     @staticmethod
-    def _game_entry(rom: dict, download_dir: Path) -> dict:
+    def _game_entry(rom: dict, download_dir: Path, listing=None) -> dict:
         """One library entry from one (grouped) server row.
 
         Extracted because four walks now need it — connect, full refresh, the
@@ -8191,7 +8230,18 @@ class LudoBackend:
         platform_slug = rom.get('platform_slug', 'Unknown')
         file_name = rom.get('fs_name') or f"{rom.get('name', 'unknown')}.rom"
         local_path, is_downloaded = _resolve_download_path(
-            download_dir, platform_slug, file_name)
+            download_dir, platform_slug, file_name, listing)
+        # On the device under another of its regions: that is the file to
+        # launch, recorded the way a variant download is (see
+        # _record_variant_download) so launch and delete find it.
+        variant_downloads = {}
+        if not is_downloaded:
+            sib = _downloaded_sibling(rom, download_dir, platform_slug, listing)
+            if sib:
+                sid, sname, sfile, local_path = sib
+                is_downloaded = True
+                variant_downloads = {str(sid): {'name': sname, 'file_name': sfile,
+                                                'local_path': str(local_path)}}
         local_size = 0
         if is_downloaded and local_path.exists():
             if local_path.is_dir():
@@ -8236,6 +8286,7 @@ class LudoBackend:
                                 + len(rom.get('_region_save_siblings') or [])),
             '_sibling_files':  rom.get('_sibling_files', []),
             'sibling_roms':    rom.get('sibling_roms', []),
+            **({'_variant_downloads': variant_downloads} if variant_downloads else {}),
             # Ids only — the pieces grouping dropped from sibling_roms (folder
             # members / per-region ROMs). Kept so raw server rows can be folded
             # back onto this entry; see _variant_parent_index.
