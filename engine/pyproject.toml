@@ -31,4 +31,5 @@ include = ["romm_sync_engine*"]
 # symptom is Switch identification quietly falling back to reading filenames.
 [tool.setuptools.package-data]
 # bin/*/*.so: builds for other architectures, e.g. bin/aarch64/libsigil.so.
-romm_sync_engine = ["bin/*.so", "bin/*/*.so", "bin/README.md"]
+# bin/*/7zz: 7-Zip for this machine, which _find_7z prefers over py7zr.
+romm_sync_engine = ["bin/*.so", "bin/*/*.so", "bin/*/7zz", "bin/README.md"]

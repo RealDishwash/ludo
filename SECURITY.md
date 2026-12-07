@@ -54,8 +54,8 @@ machine reach your credentials, your library, or code execution.
 
 ## Third-party binaries
 
-Ludo ships two prebuilt binaries, each documented with its upstream source,
+Ludo ships prebuilt binaries, each documented with its upstream source,
 version, license and SHA-256 in the `bin/README.md` beside it:
 
 - `engine/romm_sync_engine/bin/libsigil.so` — built by `scripts/build_sigil.sh`
-- `decky_plugin/bin/7zz` — 7-Zip's official Linux x64 build
+- `engine/romm_sync_engine/bin/{x86_64,aarch64}/7zz` — 7-Zip's official Linux builds

@@ -5948,6 +5948,14 @@ class LudoBackend:
                 folder = dest.parent / (dest.stem + '__extracted')
             if not _extract_archive(dest, folder, _on_extract):
                 logging.info(f"unzip skipped (no extractor / unsupported): {dest.name}")
+                # _extract_archive makes the folder before it knows it can
+                # fill it. Left behind, the empty folder pushed every retry
+                # into a '__extracted' sibling, and both piled up beside the
+                # archive.
+                try:
+                    folder.rmdir()
+                except OSError:
+                    pass
                 return dest
             try:
                 dest.unlink()
