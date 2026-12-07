@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { applyAppImageUpdate, getPlayTime, setMostPlayedHome, checkForUpdate, clearRecentActivity, downloadUpdate, enablePlatform, refreshFromRomm, deleteOrphanGame, getAccountUsername, getCheckOnStartup, getConfig, getFetchBenchmark, getLibraryAutoUpdate, getLoggingEnabled, getOrphanGames, getPlatformSync, getPluginVersion, getRecentActivity, getResumeStateEnabled, getSaveStateOnQuit, setSaveStateOnQuit, getRetrodeckButtonEnabled, getSteamTileStatus, getUpdateChannel, getVirtualCollectionsVisible, getScreenshotMode, setScreenshotModeRpc, isDebugMode, logout, rebuildLibrary, setCheckOnStartup, setLibraryAutoUpdate, setResumeStateEnabled, setRetrodeckButtonEnabled, setSteamTile, setSyncIndicatorRpc, setUpdateChannel, setVirtualCollectionsVisibleRpc, timeColdFetch, updateLoggingEnabled, getSyncIndicator} from "../rpc";
 import { getRegionOrder } from "../rpc";
-import { LOCALES, detectedLocale, getLocaleSetting, setLocaleSetting, t } from "../i18n";
+import { LOCALES, detectedLocale, getLocale, getLocaleSetting, setLocaleSetting, t } from "../i18n";
 import { GameActionButton, UpdateActionBtn, V2Button, V2Segment, V2SettingsRow, V2SettingsSection, V2Switch, _gameLabel, V2CardRow, RSwitchTrack, PickerModal} from "../kit";
 import { V2, fmtAgo, fmtBytes, fmtPlayTime } from "../theme";
 import { FaGlobe, FaBell, FaLanguage, FaBookmark, FaBug, FaCameraRetro, FaCheck, FaCheckCircle, FaChevronDown, FaChevronLeft, FaChevronRight, FaClock, FaCloudUploadAlt, FaDownload, FaExternalLinkAlt, FaGithub, FaHistory, FaLayerGroup, FaPlay, FaRedo, FaRegWindowMaximize, FaStopwatch, FaSync, FaTimes, FaTimesCircle, FaTrash, FaUndo, FaWifi, FaExclamationTriangle, FaSave, FaUser} from "react-icons/fa";
@@ -31,6 +31,17 @@ import { _resumeStatesPref, _setResumeStatesPref } from "../tiles";
 // minutes are how people describe a fetch. Sub-minute keeps one decimal,
 // because the difference between 3.2s and 3.8s is the whole story on a small
 // library; past a minute that precision is noise, so seconds are rounded.
+// Set when a language is picked: the remount that follows focuses the
+// Language row instead of the top of the page.
+let _focusLanguageOnMount = false;
+function pickLocale(setting: string) {
+  const before = getLocale();
+  _focusLanguageOnMount = true;
+  setLocaleSetting(setting);
+  // Same language: nothing remounts, so nothing should take the flag later.
+  if (getLocale() === before) _focusLanguageOnMount = false;
+}
+
 function fmtFetchDuration(seconds: number | null | undefined): string {
   if (typeof seconds !== 'number' || !isFinite(seconds) || seconds < 0) return '?';
   if (seconds < 60) return `${seconds.toFixed(1)}s`;
@@ -492,6 +503,10 @@ export function SettingsPage() {
   const [refetchArmed, setRefetchArmed] = useState(false);
   // The page remounts on a change (RouteGuard), so the setting read here is current.
   const localeSetting = getLocaleSetting();
+  // Changing the language remounts the page; the pad comes back to this row
+  // rather than to the top.
+  const focusLanguageRow = useRef(_focusLanguageOnMount).current;
+  useEffect(() => { _focusLanguageOnMount = false; }, []);
   const [regionSummary, setRegionSummary] = useState(t('settings.regionHint'));
   useEffect(() => {
     getRegionOrder().then((r: any) => {
@@ -1317,20 +1332,22 @@ export function SettingsPage() {
           <V2CardRow
             divider
             last
+            autoFocus={focusLanguageRow}
             icon={<FaLanguage size={16} />}
             title={t('settings.language')}
             subtitle={t('settings.languageHint')}
             onClick={() => showModal(
               <PickerModal title={t('settings.language')} items={[
                 { key: 'auto', label: t('settings.languageAuto', { name: LOCALES.find((l) => l.code === detectedLocale())?.name || detectedLocale() }),
-                  active: localeSetting === 'auto', onSelect: () => setLocaleSetting('auto') },
-                ...LOCALES.map((l) => ({ key: l.code, label: l.name, active: localeSetting === l.code, onSelect: () => setLocaleSetting(l.code) })),
+                  active: localeSetting === 'auto', onSelect: () => pickLocale('auto') },
+                ...LOCALES.map((l) => ({ key: l.code, label: l.name, active: localeSetting === l.code, onSelect: () => pickLocale(l.code) })),
               ]} />,
             )}
-            right={<span style={{ fontSize: '13px', color: V2.fgMuted }}>
+            right={<span style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: V2.fgMuted }}>
               {localeSetting === 'auto'
                 ? t('settings.languageAuto', { name: LOCALES.find((l) => l.code === detectedLocale())?.name || detectedLocale() })
                 : LOCALES.find((l) => l.code === localeSetting)?.name || localeSetting}
+              <FaChevronRight size={12} style={{ color: V2.fgFaint }} />
             </span>}
           />
         </div>

@@ -55,3 +55,15 @@ for (const file of files(ROOT)) {
 test("no English literal is left in the interface's sources", () => {
   assert.deepEqual(findings, [], `${findings.length} literal(s) to move into ui/app/locales:\n  ${findings.join("\n  ")}`);
 });
+
+// A t('key') with no entry in en.json shows the raw key on screen.
+test("every key the interface asks for exists in the English locale", () => {
+  const en = JSON.parse(readFileSync(join(ROOT, "locales/en.json"), "utf8"));
+  const missing = new Set();
+  for (const file of files(ROOT)) {
+    for (const m of code(readFileSync(file, "utf8")).matchAll(/\bt\(\s*['"]([\w.]+)['"]/g)) {
+      if (!(m[1] in en) && !(`${m[1]}_other` in en)) missing.add(`${relative(ROOT, file)}: ${m[1]}`);
+    }
+  }
+  assert.deepEqual([...missing], []);
+});

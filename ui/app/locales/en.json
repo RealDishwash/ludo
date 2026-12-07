@@ -369,6 +369,7 @@
   "activity.clear": "Clear",
   "settings.regionHint": "Which version a game opens with.",
   "settings.thisDevice": "This device",
+  "settings.followingRomm": "Following RomM",
   "settings.refetching": "Refetching library",
   "settings.refetchingBody": "Reading everything from RomM again. This can take a few minutes.",
   "settings.refetchFailed": "Refetch failed",
@@ -931,6 +932,7 @@
   "launch.recommended": "recommended",
   "eden.dlcLoads": "DLC Eden loads",
   "tile.hold": "HOLD",
+  "tile.open": "Open",
   "emu.neededToPlay": "{{name}} is needed to play games.",
   "emu.needsFlatpak": "To play games you'll need {{name}}, which Ludo installs through Flatpak. Set up Flatpak on this device and Ludo will take it from there."
 }
