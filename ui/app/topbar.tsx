@@ -3,7 +3,7 @@ import { t } from "./i18n";
 import { Focusable, GamepadButton, ModalRoot, host, showModal } from "@ludo/host";
 import { toaster } from "./toast";
 import { V2 } from "./theme";
-import { FaBookmark, FaChartBar, FaClock, FaCheck, FaChevronDown, FaCog, FaDownload, FaExternalLinkAlt, FaGamepad, FaHome, FaMicrochip, FaPlay, FaPowerOff, FaPuzzlePiece, FaRegClock, FaSearch, FaSync, FaTrash } from "react-icons/fa";
+import { FaBookmark, FaChartBar, FaClock, FaCheck, FaChevronDown, FaCog, FaDownload, FaExternalLinkAlt, FaFilter, FaGamepad, FaHome, FaMicrochip, FaPlay, FaPowerOff, FaPuzzlePiece, FaRegClock, FaSearch, FaSync, FaTrash } from "react-icons/fa";
 import { getAccountUsername, getAvatar, getImage, getRetrodeckButtonEnabled, getRetrodeckLogo, refreshFromRomm } from "./rpc";
 import { NavId, libNavigate } from "./nav";
 import { Bumper, ProgressRing, UserMenuRow, MODAL_SCRIM_INSET} from "./kit";
@@ -571,10 +571,13 @@ export function UserMenuModal({ username, role, avatar, closeModal }:
 // account dropdown (UserMenuModal). Opened from the games-count rail. Holds
 // "Sync/Download missing" and the destructive "Remove downloaded" (arm →
 // confirm, matching the game-tile delete affordance).
-export function CollectionActionsModal({ title, isCollection, isVirtual, isSynced, missing, downloaded, syncing, platformSlug, onSyncMissing, onToggleSync, onRemove, closeModal }:
+export function CollectionActionsModal({ title, isCollection, isVirtual, isLocal, isSynced, missing, downloaded, syncing, platformSlug, downloadedOnly, onToggleDownloadedOnly, onSyncMissing, onToggleSync, onRemove, closeModal }:
   {
     title: string; isCollection: boolean; isVirtual: boolean; isSynced: boolean;
+    /** Ludo's own collection (Installed): nothing to sync, download or remove as a whole. */
+    isLocal?: boolean;
     missing: number; downloaded: number; syncing: boolean; platformSlug?: string;
+    downloadedOnly?: boolean; onToggleDownloadedOnly?: () => void;
     onSyncMissing: () => void; onToggleSync: () => void; onRemove: () => void; closeModal?: () => void;
   }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -621,11 +624,20 @@ export function CollectionActionsModal({ title, isCollection, isVirtual, isSynce
             color: V2.fgMuted, padding: '6px 8px 10px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
           }}>{title}</div>
           <div style={{ height: '1px', background: V2.border, margin: '0 4px 4px' }} />
-          <UserMenuRow
-            icon={syncing ? <FaSync size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <FaDownload size={14} />}
-            label={missing ? t('grid.downloadMissingCount', { count: missing }) : t('grid.downloadMissing')}
-            disabled={syncDisabled}
-            onSelect={() => { if (syncDisabled) return; closeModal?.(); onSyncMissing(); }} />
+          {/* The grids' filter: what is on this machine, or the whole group.
+              One setting for every grid. Not on Installed, which is the filter. */}
+          {onToggleDownloadedOnly && !isLocal && (
+            <UserMenuRow icon={<FaFilter size={13} />}
+              label={downloadedOnly ? t('grid.showAll') : t('grid.showDownloadedOnly')}
+              onSelect={() => { closeModal?.(); onToggleDownloadedOnly(); }} />
+          )}
+          {!isLocal && (
+            <UserMenuRow
+              icon={syncing ? <FaSync size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <FaDownload size={14} />}
+              label={missing ? t('grid.downloadMissingCount', { count: missing }) : t('grid.downloadMissing')}
+              disabled={syncDisabled}
+              onSelect={() => { if (syncDisabled) return; closeModal?.(); onSyncMissing(); }} />
+          )}
           <UserMenuRow icon={<FaRegClock size={14} />} label={t('grid.viewDownloads')}
             onSelect={() => { closeModal?.(); libNavigate("/romm-sync-downloads"); }} />
           {/* Platforms only — BIOS is a property of the platform, and a
@@ -641,13 +653,13 @@ export function CollectionActionsModal({ title, isCollection, isVirtual, isSynce
           )}
           {/* Auto-sync toggle — collections only (platforms have no continuous
               sync). Virtual collections sync too, keyed by their base64 id. */}
-          {isCollection && (
+          {isCollection && !isLocal && (
             <UserMenuRow
               icon={<FaSync size={14} />}
               label={isSynced ? t('grid.disableAutoSync') : t('grid.enableAutoSync')}
               onSelect={() => { closeModal?.(); onToggleSync(); }} />
           )}
-          {!isVirtual && (
+          {!isVirtual && !isLocal && (
             <>
               <div style={{ height: '1px', background: V2.border, margin: '4px 4px' }} />
               <UserMenuRow

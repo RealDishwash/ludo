@@ -934,5 +934,11 @@
   "tile.hold": "TENIR",
   "tile.open": "Ouvrir",
   "emu.neededToPlay": "{{name}} est nécessaire pour jouer.",
-  "emu.needsFlatpak": "Pour jouer, il vous faut {{name}}, que Ludo installe via Flatpak. Configurez Flatpak sur cet appareil et Ludo s'occupera du reste."
+  "emu.needsFlatpak": "Pour jouer, il vous faut {{name}}, que Ludo installe via Flatpak. Configurez Flatpak sur cet appareil et Ludo s'occupera du reste.",
+  "grid.games_one": "{{count}} jeu",
+  "grid.games_other": "{{count}} jeux",
+  "grid.showAll": "Afficher tous les jeux",
+  "grid.showDownloadedOnly": "Afficher seulement les jeux téléchargés",
+  "grid.countDownloaded": "{{shown}} sur {{total}} téléchargés",
+  "grid.noneDownloaded": "Rien dans ce groupe n'est téléchargé. Start / le compteur ouvre le menu pour tout afficher."
 }

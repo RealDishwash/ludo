@@ -934,5 +934,11 @@
   "tile.hold": "HOLD",
   "tile.open": "Open",
   "emu.neededToPlay": "{{name}} is needed to play games.",
-  "emu.needsFlatpak": "To play games you'll need {{name}}, which Ludo installs through Flatpak. Set up Flatpak on this device and Ludo will take it from there."
+  "emu.needsFlatpak": "To play games you'll need {{name}}, which Ludo installs through Flatpak. Set up Flatpak on this device and Ludo will take it from there.",
+  "grid.games_one": "{{count}} game",
+  "grid.games_other": "{{count}} games",
+  "grid.showAll": "Show all games",
+  "grid.showDownloadedOnly": "Show downloaded only",
+  "grid.countDownloaded": "{{shown}} of {{total}} downloaded",
+  "grid.noneDownloaded": "Nothing from this group is downloaded. Start / the count opens the menu to show all games."
 }
