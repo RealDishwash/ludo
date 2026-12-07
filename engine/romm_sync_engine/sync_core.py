@@ -17456,6 +17456,39 @@ class AutoSyncManager:
             self._save_upload_fingerprints()
         return keys, errored
 
+    def _download_through_channel(self, op, target, device_id, game=None):
+        """Fetch a save this device has no copy of from its channel, so it
+        lands held. True when written; False leaves it to negotiate.
+
+        Only a game's own battery save whose ROM file can be pinned down, and
+        only when the channel says download: an empty channel, or one this
+        device already holds, keeps the path it had.
+        """
+        try:
+            path = Path(target)
+            if (op.get('slot') != 'autosave' or path.exists()
+                    or path.suffix.lower() == gamecube_saves.GCI_SUFFIX
+                    or _is_vmu_save(path)):
+                return False
+            rom_id = op.get('rom_id')
+            game = game or next((g for g in (self.get_games() or [])
+                                 if g.get('rom_id') == rom_id), None)
+            rom_file = save_channels.rom_file_for_save(
+                ((game or {}).get('romm_data') or {}).get('files'), path.stem)
+            if not rom_file:
+                return False
+            sync = self._channel_sync(device_id)
+            out = sync.sync(rom_file['id'], None, lambda: None, emulator='retroarch')
+            if out.kind != 'download' or not (out.snapshot or {}).get('save'):
+                return False
+            path.parent.mkdir(parents=True, exist_ok=True)
+            out = self._write_channel_download(sync, rom_file['id'], path, out, game=game)
+            return out.kind == 'downloaded'
+        except Exception as e:
+            logging.warning(f"[CHANNELS] {op.get('file_name')} not taken from its "
+                            f"channel: {e}")
+            return False
+
     def _state_in_channel(self, rom_id, file_path):
         """Does a channel sync bank this state file with its game's snapshots?
         Only states in the folder it scans do."""
@@ -17714,7 +17747,9 @@ class AutoSyncManager:
         # download it offers for them ignored, since the server's legacy view
         # of a channel's save would otherwise be written over it.
         channel_keys, channel_errored = set(), set()
-        if (getattr(self.romm_client, 'server_features', None) or {}).get('save_snapshots'):
+        channels_on = bool((getattr(self.romm_client, 'server_features', None)
+                            or {}).get('save_snapshots'))
+        if channels_on:
             channel_keys, channel_errored = self._run_channel_save_sync(
                 inventory, device_id, summary)
             inventory = [e for e in inventory
@@ -17914,10 +17949,17 @@ class AutoSyncManager:
                             summary['skipped_standalone'] = \
                                 summary.get('skipped_standalone', 0) + 1
                         continue
-                    ok = self.romm_client.download_save_by_id(
-                        op.get('save_id'), 'saves', target,
-                        device_id=device_id, session_id=session_id,
-                    )
+                    # A save this device doesn't have yet is in no inventory,
+                    # so channel sync never saw it. Taken from negotiate it
+                    # would land unheld, and the first session played on it
+                    # would read as a conflict with the very save it came from.
+                    ok = channels_on and self._download_through_channel(
+                        op, target, device_id)
+                    if not ok:
+                        ok = self.romm_client.download_save_by_id(
+                            op.get('save_id'), 'saves', target,
+                            device_id=device_id, session_id=session_id,
+                        )
                     if ok:
                         summary['downloaded'] += 1
                         _bump(rom_id, 'down')
@@ -19913,12 +19955,23 @@ class AutoSyncManager:
                             # Get device_id from settings
                             device_id = self.settings.get('Device', 'device_id', '') or None
 
-                            if self.romm_client.download_save(rom_id, 'saves', temp_path, device_id):
+                            # No copy here yet: from its channel, so it lands
+                            # held (see _download_through_channel).
+                            took = bool(
+                                device_id and not convert and not final_path.exists()
+                                and (getattr(self.romm_client, 'server_features', None)
+                                     or {}).get('save_snapshots')
+                                and self._download_through_channel(
+                                    {'rom_id': rom_id, 'file_name': original_filename,
+                                     'slot': RomMClient.get_slot_info(final_path)[0]},
+                                    final_path, device_id,
+                                    game=None if game.get('_matched_variant_rom_id') else game))
+                            if took or self.romm_client.download_save(rom_id, 'saves', temp_path, device_id):
                                 try:
-                                    converted = convert and save_convert.convert_into_core(
+                                    converted = not took and convert and save_convert.convert_into_core(
                                         temp_path, final_path, _platform_of(game), target_core,
                                         game.get('local_path'), self.log)
-                                    if not converted:
+                                    if not converted and not took:
                                         final_path = raw_path
                                         if temp_path != final_path:
                                             temp_path.rename(final_path)
