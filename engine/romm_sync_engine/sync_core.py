@@ -8222,7 +8222,9 @@ class RetroArchInterface:
                 return b'', 0, 0
             fmt = actual_fmt.value
             n = nitems.value
-            per = fmt // 8 if fmt else 1
+            # Xlib hands a format-32 property back as C longs, 8 bytes each
+            # on a 64-bit build, whatever the 32 says.
+            per = ctypes.sizeof(ctypes.c_long) if fmt == 32 else (fmt // 8 if fmt else 1)
             raw = ctypes.string_at(data, n * per) if per else b''
             x11.XFree(data)
             return raw, fmt, n
@@ -8273,16 +8275,43 @@ class RetroArchInterface:
                     # synthetic appid to the root baselayer and match the window's
                     # STEAM_GAME to it (approach proven by Zaparoo/steamtinkerlaunch).
                     # Snapshot the current baselayer array so we can restore it.
-                    raw, fmt, n = get_prop_bytes(dpy, root, atoms['baselayer'])
-                    original = []
-                    if fmt == 32 and n >= 1:
+                    #
+                    # The array lives on the root of the display Steam itself
+                    # is on, which need not be the one the emulator landed on:
+                    # with two XWaylands RetroArch opens on :1 while Steam's
+                    # baselayer sits on :0. Read from the window's own display
+                    # there, the array is empty, the window gets the synthetic
+                    # id below, and Steam (which doesn't track it) opens its
+                    # overlay without taking the gamepad away from the game.
+                    def read_baselayer(d, r, a):
+                        raw, fmt, n = get_prop_bytes(d, r, a['baselayer'])
+                        if fmt != 32 or n < 1:
+                            return []
+                        step = ctypes.sizeof(ctypes.c_long)
                         try:
-                            original = [
-                                int.from_bytes(raw[i * 4:i * 4 + 4],
-                                               byteorder=sys.byteorder)
-                                for i in range(n)]
+                            # Each long carries one 32-bit value; reading
+                            # them 4 bytes apart made [413091, 769] into
+                            # [413091, 0] and wrote Steam's own id out of
+                            # the array.
+                            return [int.from_bytes(raw[i * step:i * step + 4],
+                                                   byteorder=sys.byteorder)
+                                    for i in range(n)]
                         except Exception:
-                            original = []
+                            return []
+
+                    original = read_baselayer(dpy, root, atoms)
+                    win_dpy = dpy
+                    if not original:
+                        for _oname, odpy, oatoms in displays:
+                            if odpy == dpy:
+                                continue
+                            oroot = x11.XDefaultRootWindow(odpy)
+                            found = read_baselayer(odpy, oroot, oatoms)
+                            if found:
+                                original = found
+                                dpy, root, atoms = odpy, oroot, oatoms
+                                name = f"{name} (baselayer on {_oname})"
+                                break
 
                     # Reuse the appid Steam already has as the focused baselayer
                     # (a real, Steam-TRACKED shortcut id — 413091 on this Deck) so
@@ -8294,10 +8323,12 @@ class RetroArchInterface:
                     target_appid = original[0] if (original and original[0]) else 1
 
                     sg = (c_ulong * 1)(target_appid)
+                    win_atom = x11.XInternAtom(win_dpy, b'STEAM_GAME', False)
                     for win in wins:
-                        x11.XChangeProperty(dpy, win, atoms['steam_game'],
+                        x11.XChangeProperty(win_dpy, win, win_atom,
                                             XA_CARDINAL, 32, 0,  # PropModeReplace
                                             ctypes.cast(sg, POINTER(c_ulong)), 1)
+                    x11.XFlush(win_dpy)
 
                     # Re-assert the baselayer with target on top. Even when this
                     # equals the existing array, the XChangeProperty forces
