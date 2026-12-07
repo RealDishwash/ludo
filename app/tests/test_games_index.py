@@ -187,7 +187,7 @@ def test_hydration_prepares_variants_and_download_state_before_publication(backe
     backend._available_games = [old]
     old_index = backend._games_index()
     write_snapshot(backend_mod.snapshot_file, [
-        {'rom_id': 2, 'sibling_roms': [{'id': 3}]}, {'rom_id': 3}])
+        {'rom_id': 2, '_sibling_files': [{'id': 3}]}, {'rom_id': 3}])
     reached, release = threading.Event(), threading.Event()
 
     def reconcile(games):
@@ -535,3 +535,17 @@ async def test_quick_update_of_a_multi_version_tile_rereads_its_platform(
     rows = [dict(row(2, 'New cover'), sibling_roms=[{'id': 5}] if grouped else [])]
     assert (await backend.refresh_from_romm())['success']
     assert forced[-1] == ({7} if grouped else None)
+
+
+def test_hydration_keeps_games_that_only_name_each_other_as_siblings(backend):
+    """RomM's sibling lists disagree between games (C64: "10 Pin" and "Bowling"
+    name each other with different sets), so grouping keeps them apart. The
+    restart fold took any id in another game's sibling_roms for a duplicate
+    and made 369 such games vanish from a 16.9k library."""
+    write_snapshot(backend_mod.snapshot_file, [
+        {'rom_id': 17450, 'sibling_roms': [{'id': 15388}, {'id': 15389}]},
+        {'rom_id': 15388, 'sibling_roms': [{'id': 15389}, {'id': 17443}]},
+        {'rom_id': 5, '_sibling_files': [{'id': 6}]}, {'rom_id': 6},
+        {'rom_id': 7, '_region_variant_ids': [8]}, {'rom_id': 8}])
+    backend._hydrate_from_snapshot()
+    assert set(backend._games_index()) == {17450, 15388, 5, 7}

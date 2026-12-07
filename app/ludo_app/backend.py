@@ -9257,15 +9257,30 @@ class LudoBackend:
     def _absorb_variant_entries(self, games: list):
         """Fold variant entries a previous version appended back into their
         parent, in place. Heals snapshots that already carry the duplicates.
+
+        Only a version the parent actually holds (_sibling_files, or the
+        per-region ids grouping set aside) can be one of those duplicates:
+        they came from downloading a version out of the parent's picker. Not
+        sibling_roms: RomM's sibling lists disagree between games (C64 above
+        all — "10 Pin" and "Bowling" name each other with different sets), so
+        grouping keeps such games apart, and folding on sibling_roms made 369
+        of them vanish from a 16.9k library on every restart.
         """
         try:
             parents = {}
+            variant_of = {}
             for g in games or []:
                 pid = g.get('rom_id')
                 if not pid:
                     continue
                 parents[pid] = g
-            variant_of = self._variant_parent_index(games)
+                for s in (g.get('_sibling_files') or []):
+                    sid = s.get('id') if isinstance(s, dict) else None
+                    if sid and sid != pid:
+                        variant_of.setdefault(sid, pid)
+                for sid in (g.get('_region_variant_ids') or []):
+                    if sid and sid != pid:
+                        variant_of.setdefault(sid, pid)
             if not variant_of:
                 return
             keep, absorbed = [], 0
