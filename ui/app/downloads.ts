@@ -133,7 +133,7 @@ const _nextSnapshot = () => new Promise<void>((r) => { const off = onProgress(()
 //
 // A cancelled download is reported once here too, so callers only need to
 // leave their failure toast out when `cancelled` is set.
-export async function awaitDownload(romId: number): Promise<{ ok: boolean; message?: string; removed?: boolean; warning?: boolean; cancelled?: boolean }> {
+export async function awaitDownload(romId: number): Promise<{ ok: boolean; message?: string; removed?: boolean; warning?: boolean; cancelled?: boolean; shown?: boolean }> {
   const release = watchProgress();
   try {
     await refreshProgress();
@@ -141,7 +141,7 @@ export async function awaitDownload(romId: number): Promise<{ ok: boolean; messa
   } finally { release(); }
 }
 
-async function _awaitTerminal(romId: number): Promise<{ ok: boolean; message?: string; removed?: boolean; warning?: boolean; cancelled?: boolean }> {
+async function _awaitTerminal(romId: number): Promise<{ ok: boolean; message?: string; removed?: boolean; warning?: boolean; cancelled?: boolean; shown?: boolean }> {
   for (; ;) {
     const p: any = progressOf(romId) ?? { state: 'idle' };
     if (p?.state === 'done') {
@@ -153,6 +153,16 @@ async function _awaitTerminal(romId: number): Promise<{ ok: boolean; message?: s
     // gone and dropped it from the library. A different outcome from a failed
     // download, and it needs different words: nothing went wrong, the game
     // isn't there any more.
+    if (p?.state === 'error' && p.space) {
+      // Refused before downloading: the disk can't hold it. Its own toast,
+      // with the numbers, so callers skip their generic "Download failed".
+      const gb = (n: number) => (n / 1024 ** 3).toFixed(1);
+      const key = p.space.approx ? 'dl.noSpaceBodyApprox' : 'dl.noSpaceBody';
+      toaster.toast({ title: t('dl.noSpace'), critical: true,
+        body: t(key, { name: _dlNames.get(romId) || '', needed: gb(p.space.needed), free: gb(p.space.free) }),
+        logo: createElement(ToastCover, { romId, hasCover: true }) });
+      return { ok: false, message: p.message, shown: true };
+    }
     if (p?.state === 'error') return { ok: false, message: p.message, removed: !!p.removed };
     if (p?.state === 'cancelled') {
       // hasCover true: a game without art just fails the fetch and shows no logo.

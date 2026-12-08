@@ -602,7 +602,7 @@ export const GameTile = memo(function GameTile({ game, onOpen, onActiveCover, fo
         toaster.toast({ title: t('tile.goneFromRomm'), body: t('tile.removedFromServer', { name: game.name }) });
         libCacheDrop(game.rom_id);
       }
-      else if (!res.cancelled) toaster.toast({ title: t('tile.downloadFailed'), body: res.message || t('common.error') });
+      else if (!res.cancelled && !res.shown) toaster.toast({ title: t('tile.downloadFailed'), body: res.message || t('common.error') });
     } catch (e) { toaster.toast({ title: t('tile.downloadFailed'), body: String(e) }); }
     finally { _setDlActive(game.rom_id, false); setBusy(null); }
   };
@@ -674,7 +674,7 @@ export const GameTile = memo(function GameTile({ game, onOpen, onActiveCover, fo
             onClick: () => openGameById(game.rom_id, game.name, "/romm-sync-library"),
           });
         } else {
-          if (!res.cancelled) toaster.toast({ title: t('tile.downloadFailed'), body: res.message || t('common.error') });
+          if (!res.cancelled && !res.shown) toaster.toast({ title: t('tile.downloadFailed'), body: res.message || t('common.error') });
           return;
         }
       } catch (e) { toaster.toast({ title: t('tile.downloadFailed'), body: String(e) }); return; }

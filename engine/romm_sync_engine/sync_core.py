@@ -2663,6 +2663,72 @@ ARCADE_SLUGS = ('arcade', 'mame', 'mame-advmame', 'hbmame', 'fbneo', 'fba', 'fba
                 'naomi', 'naomi2', 'naomigd', 'atomiswave', 'stv', 'model3')
 
 
+# Headroom on top of what a download measurably needs: filesystem overhead,
+# plus saves, logs and caches written to the same disk meanwhile.
+SPACE_HEADROOM = 0.10
+# What an archive that gets unpacked is assumed to need: the archive and its
+# contents sit side by side until unpacking ends, and the contents are at
+# least as big as the archive. An estimate: some archives grow more.
+UNPACK_FACTOR = 2
+_UNPACKED_SUFFIXES = ('.zip', '.7z', '.nsz', '.xcz')
+
+
+class SpaceShortfall(str):
+    """The "not enough space" failure message, still a plain str for callers
+    that only print it, carrying the numbers for those that show them."""
+
+    def __new__(cls, needed, free, approx):
+        approx_word = 'about ' if approx else ''
+        self = super().__new__(
+            cls, f"Not enough space: needs {approx_word}{format_gb(needed)}, "
+                 f"{format_gb(free)} free")
+        self.needed, self.free, self.approx = needed, free, approx
+        return self
+
+
+def format_gb(n):
+    return f"{n / (1024 ** 3):.1f} GB"
+
+
+def free_bytes(path):
+    """Free bytes on the filesystem that will hold ``path``, which may not
+    exist yet (the nearest existing parent decides). None when unknowable."""
+    p = Path(path)
+    while not p.exists() and p != p.parent:
+        p = p.parent
+    try:
+        return shutil.disk_usage(p).free
+    except OSError:
+        return None
+
+
+def download_space_shortfall(rom_details, files, download_path, filename,
+                             unpacks_folder=False, file_ids=None):
+    """A SpaceShortfall when this download won't fit, else None.
+
+    Unknown sizes never block: refusing a download that would have fit is
+    worse than the out-of-space error it tries to avoid, which still stands
+    behind this as the backstop.
+    """
+    if file_ids:
+        wanted = {str(i) for i in file_ids}
+        size = sum(int(f.get('file_size_bytes') or 0) for f in files
+                   if str(f.get('id')) in wanted)
+    else:
+        size = int(rom_details.get('fs_size_bytes') or 0)
+    if size <= 0:
+        return None
+    unpacks = unpacks_folder or (
+        not file_ids
+        and Path(str(filename)).suffix.lower() in _UNPACKED_SUFFIXES
+        and str(rom_details.get('platform_slug') or '').lower() not in ARCADE_SLUGS)
+    needed = int(size * (UNPACK_FACTOR if unpacks else 1) * (1 + SPACE_HEADROOM))
+    free = free_bytes(download_path)
+    if free is None or free >= needed:
+        return None
+    return SpaceShortfall(needed, free, approx=unpacks)
+
+
 def arcade_romset_stays_zipped(platform_slug, member_names):
     """True for an archive on an arcade platform that IS a romset.
 
@@ -5932,6 +5998,15 @@ class RomMClient:
                     only = files[0].get('id')
                     if only:
                         file_ids = [only]
+
+            # Refuse up front when it can't fit, rather than fail minutes in
+            # with half a game on a full disk (an RG556 at 100%, Dec 2026).
+            short = download_space_shortfall(
+                rom_details, files, download_path, filename,
+                unpacks_folder=is_folder and not file_ids, file_ids=file_ids)
+            if short:
+                logging.info("download of %s refused: %s", rom_name, short)
+                return False, short
 
             if is_folder:
                 folder_name = rom_details.get('fs_name', filename)

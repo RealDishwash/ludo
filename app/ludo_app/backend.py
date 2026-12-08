@@ -12448,8 +12448,12 @@ class LudoBackend:
                     # survive as a tile — and this is where the user finds out,
                     # by pressing it. One request settles it, against the walk
                     # of the entire platform that finding it in advance costs.
+                    # Refused for want of disk space: the UI shows the numbers.
+                    space = ({'needed': msg.needed, 'free': msg.free,
+                              'approx': msg.approx}
+                             if not ok and hasattr(msg, 'needed') else None)
                     gone = False
-                    if not ok and self._rom_exists_on_server(rom_id) is False:
+                    if not ok and not space and self._rom_exists_on_server(rom_id) is False:
                         gone = self._forget_deleted_rom(rom_id)
                     # A Switch download whose entry file turned out to be the
                     # PATCH is only launchable once a base game is on disk. The
@@ -12489,6 +12493,7 @@ class LudoBackend:
                                     ('This game is no longer on RomM.' if gone
                                      else msg or ('Downloaded' if ok else 'Download failed'))),
                         'removed': gone,
+                        'space': space,
                     }
                     if warning:
                         _record_activity('error', warning['title'], warning['body'],

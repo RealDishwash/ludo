@@ -773,8 +773,11 @@ export function HomePanel({ onOpen, onOpenGroup, onBg, visible }:
   if (loading) return <HomeSkeleton />;
   return (
     <div style={{ paddingTop: '8px' }}>
-      <EmulatorBanner />
-      <RecapBanner />
+      {/* Banner buttons are not tiles, so they can't opt out of nav with
+          focusable={visible}: unmount them instead, or they linger as 0x0
+          phantom stops while the panel is hidden (Up from a game page). */}
+      {visible && <EmulatorBanner />}
+      {visible && <RecapBanner />}
       {/* Continue playing — per-user last_played from RomM (cross-device). */}
       {continuePlaying.length > 0 && (
         <CardRow icon={<FaPlay size={14} />} title={t('home.continuePlaying')} count={continuePlaying.length}>
@@ -1942,14 +1945,20 @@ export function LibraryGroupsPage({ covered = false }: { covered?: boolean }) {
       actionDescriptionMap={{ [GamepadButton.SELECT]: t('common.settings'), [GamepadButton.START]: t('common.account') }}
       onOptionsActionDescription={platformY ? t('common.platform') : t('common.account')}
       onSecondaryActionDescription={chrome.rdEnabled ? 'RetroDECK' : undefined}>
-      <V2NavBar active={active} onTab={onTab} activeRef={navPillRef} chrome={chrome} onLaunchRd={launchRd} />
+      {/* Not rendered while an inner view covers this page: display:none
+          leaves Focusables in Steam's nav as 0x0 phantoms, and Up from the top
+          of a game page landed on the hidden Home tab before reaching Steam's
+          header (a ghost stop, seen on the RG556 and the Deck). */}
+      {!covered && <V2NavBar active={active} onTab={onTab} activeRef={navPillRef} chrome={chrome} onLaunchRd={launchRd} />}
 
       <div style={{ height: '8px' }} />
 
-      <OfflineBanner status={svcStatus} />
-      <SyncBlockedBanner status={svcStatus} />
-      <InstallsRepairBanner status={svcStatus} />
-      <StaleLibraryBanner status={svcStatus} />
+      {!covered && <>
+        <OfflineBanner status={svcStatus} />
+        <SyncBlockedBanner status={svcStatus} />
+        <InstallsRepairBanner status={svcStatus} />
+        <StaleLibraryBanner status={svcStatus} />
+      </>}
 
       {/* All four panels stay mounted once visited; only the active one is
           displayed. Unmounting on switch rebuilt every cover <img> and cost

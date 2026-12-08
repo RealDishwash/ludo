@@ -191,27 +191,119 @@ function switchVersionLabel(v: any): string {
   return (v === null || v === undefined || v === '') ? '' : `v${v}`;
 }
 
+
+// Header tag chips on one line: as many as fit, the rest folded into a "+N"
+// chip (the full list is in the Metadata tab). Widths come from an invisible
+// copy of every chip, so the count is right before anything is hidden.
+type HeaderTag = { text: string; tone?: string };
+function tagChip(tg: HeaderTag, key: number | string, more = false) {
+  const palette = more ? { c: V2.fg2, b: 'rgba(255,255,255,0.08)', br: 'rgba(255,255,255,0.18)' }
+    : tg.tone === 'info' ? { c: '#93c5fd', b: 'rgba(147,197,253,0.14)', br: 'rgba(147,197,253,0.30)' }
+      : tg.tone === 'brand' ? { c: V2.brandHover, b: 'rgba(139,116,232,0.16)', br: 'rgba(139,116,232,0.30)' }
+        : { c: V2.fg2, b: V2.surface, br: V2.border };
+  return (
+    <span key={key} style={{
+      fontSize: '11px', fontWeight: 600, lineHeight: 1.6, padding: '1px 8px', flexShrink: 0, whiteSpace: 'nowrap',
+      borderRadius: V2.radiusPill, color: palette.c, background: palette.b, border: `1px solid ${palette.br}`,
+    }}>{tg.text}</span>
+  );
+}
+function FitTags({ tags }: { tags: HeaderTag[] }) {
+  const boxRef = useRef<HTMLSpanElement>(null);
+  const measRef = useRef<HTMLSpanElement>(null);
+  const [shown, setShown] = useState(tags.length);
+  useLayoutEffect(() => {
+    const box = boxRef.current, meas = measRef.current;
+    if (!box || !meas) return;
+    const GAP = 6;
+    const fit = () => {
+      const kids = Array.from(meas.children) as HTMLElement[];
+      const widths = kids.slice(0, tags.length).map((k) => k.offsetWidth);
+      const moreW = (n: number) => { const m = kids[tags.length]; m.textContent = `+${n}`; return m.offsetWidth; };
+      const avail = box.clientWidth;
+      let used = 0, n = 0;
+      for (; n < widths.length; n++) {
+        const w = used + (n ? GAP : 0) + widths[n];
+        const rest = widths.length - n - 1;
+        if (w + (rest ? GAP + moreW(rest) : 0) > avail) break;
+        used = w;
+      }
+      setShown(n);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [tags.map((t) => t.text).join('|')]);
+  const hidden = tags.length - shown;
+  return (
+    <span ref={boxRef} style={{ position: 'relative', display: 'flex', flex: '1 1 0', minWidth: 0, gap: '6px', overflow: 'clip' }}>
+      <span ref={measRef} aria-hidden style={{ position: 'absolute', visibility: 'hidden', display: 'flex', gap: '6px', pointerEvents: 'none' }}>
+        {tags.map((tg, i) => tagChip(tg, i))}
+        {tagChip({ text: '+0' }, 'm', true)}
+      </span>
+      {tags.slice(0, shown).map((tg, i) => tagChip(tg, i))}
+      {hidden > 0 && tagChip({ text: `+${hidden}` }, 'more', true)}
+    </span>
+  );
+}
+
 function V2TabNav({ tabs, active, onTab }:
   { tabs: { id: string; label: string }[]; active: string; onTab: (id: string) => void }) {
   const refs = useRef<(HTMLDivElement | null)[]>([]);
   const [ind, setInd] = useState<{ left: number; width: number } | null>(null);
   const idx = tabs.findIndex((t) => t.id === active);
+  // Which edges have tabs scrolled out past them: those edges fade, so a
+  // clipped strip reads as one that slides rather than one cut off.
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const [more, setMore] = useState({ left: false, right: false });
+  const measure = () => {
+    const s = stripRef.current;
+    if (!s) return;
+    const left = s.scrollLeft > 1;
+    const right = s.scrollLeft + s.clientWidth < s.scrollWidth - 1;
+    setMore((m) => (m.left === left && m.right === right ? m : { left, right }));
+  };
+  useEffect(() => {
+    const s = stripRef.current;
+    if (!s) return;
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(s);
+    return () => ro.disconnect();
+  }, [tabs.length]);
+  const FADE = '40px';
+  const mask = more.left || more.right
+    ? `linear-gradient(to right, ${more.left ? `transparent, #000 ${FADE}` : '#000'}, ${more.right ? `#000 calc(100% - ${FADE}), transparent` : '#000'})`
+    : undefined;
   useEffect(() => {
     const el = refs.current[idx];
     if (el) setInd({ left: el.offsetLeft, width: el.offsetWidth });
+    // A narrow screen (1280x720 handheld) can't fit every tab beside the
+    // L1/R1 hints: the strip scrolls instead, so keep the active one in view.
+    const strip = el?.parentElement;
+    if (el && strip && strip.scrollWidth > strip.clientWidth) {
+      const left = el.offsetLeft - strip.clientWidth / 2 + el.offsetWidth / 2;
+      strip.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });
+    }
   }, [idx, tabs.length]);
   return (
     // Deliberately NOT gamepad-focusable: tabs switch with L1/R1 only (the
     // Bumper hints render beside the strip), so the dpad walks straight from
     // the action buttons into the tab CONTENT without stepping through pills.
     // The labels stay clickable for touch/mouse.
-    <div style={{ position: 'relative', display: 'flex', gap: '2px', borderBottom: `1px solid ${V2.borderStrong}` }}>
+    <div ref={stripRef} onScroll={measure} style={{
+      position: 'relative', display: 'flex', gap: '2px', borderBottom: `1px solid ${V2.borderStrong}`,
+      overflowX: 'auto', overflowY: 'hidden', scrollbarWidth: 'none',
+      maskImage: mask, WebkitMaskImage: mask,
+    }}>
       {tabs.map((t, i) => {
         const on = active === t.id;
         return (
           <div key={t.id} onClick={() => onTab(t.id)} ref={(el) => { refs.current[i] = el; }}
             style={{
               padding: '8px 18px', fontSize: '13px', cursor: 'pointer',
+              whiteSpace: 'nowrap', flexShrink: 0,
               fontWeight: 500, color: on ? V2.fg : V2.fgMuted, transition: 'color 0.15s ease',
             }}>
             {t.label}
@@ -1806,7 +1898,7 @@ export function GameDetailPage() {
         // to Download while the library shows the game as present.
         _dlSucceeded.add(game.rom_id);
         libCacheSetDownloaded(game.rom_id, true);
-      } else if (!res.cancelled) {
+      } else if (!res.cancelled && !res.shown) {
         toaster.toast({ title: t('tile.downloadFailed'), body: res.message || t('common.unknownError') });
       }
     } catch (e) {
@@ -2202,7 +2294,7 @@ export function GameDetailPage() {
               {/* Verified — icon-only check matching RomM GameHeader
                   (mdi-check-decagram seal); MdVerified is its react-icons twin. */}
               <span key={`${metaDetail?.verified ? 1 : 0}|${headerTags.map((t) => t.text).join('|')}`}
-                style={{ display: 'inline-flex', alignItems: 'center',
+                style={{ display: 'inline-flex', alignItems: 'center', flex: '1 1 0', minWidth: 0,
                   animation: tagsPicked.current ? 'tagSwap 0.28s cubic-bezier(0.22,1,0.36,1)' : undefined }}>
               <style>{`@keyframes tagSwap { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }`}</style>
               {metaDetail?.verified && (
@@ -2215,21 +2307,7 @@ export function GameDetailPage() {
               {headerTags.length > 0 && (
                 <>
                   <span style={{ opacity: 0.3, margin: '0 8px' }}>·</span>
-                  <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: '6px' }}>
-                    {headerTags.map((tg, i) => {
-                      const palette =
-                        tg.tone === 'info' ? { c: '#93c5fd', b: 'rgba(147,197,253,0.14)', br: 'rgba(147,197,253,0.30)' }
-                          : tg.tone === 'brand' ? { c: V2.brandHover, b: 'rgba(139,116,232,0.16)', br: 'rgba(139,116,232,0.30)' }
-                            : { c: V2.fg2, b: V2.surface, br: V2.border };
-                      return (
-                        <span key={i} style={{
-                          fontSize: '11px', fontWeight: 600, lineHeight: 1.6, padding: '1px 8px',
-                          borderRadius: V2.radiusPill, color: palette.c,
-                          background: palette.b, border: `1px solid ${palette.br}`,
-                        }}>{tg.text}</span>
-                      );
-                    })}
-                  </span>
+                  <FitTags tags={headerTags} />
                 </>
               )}
               </span>
@@ -2271,7 +2349,10 @@ export function GameDetailPage() {
                 progress={downloading ? (dlProg?.exact ?? dlPct ?? 0) : undefined}
                 label={downloading
                   ? (extracting ? `${dlProg?.message || t('game.extracting')}${dlPct != null ? ` ${padPct(dlPct)}%` : ''}`
-                     : `${dlProg?.message || t('game.downloading')}${dlPct != null ? ` ${padPct(smoothPct)}%` : ''}`)
+                     // Only a live download's message: a failed one's ("Not
+                     // enough space…") would flash on the button for the frames
+                     // before doDownload hears the error and toasts it.
+                     : `${(dlProg?.state === 'downloading' && dlProg.message) || t('game.downloading')}${dlPct != null ? ` ${padPct(smoothPct)}%` : ''}`)
                   : t('tile.download')}
                 icon={downloading
                   ? <FaSync size={15} style={{ animation: 'spin 1s linear infinite' }} />
