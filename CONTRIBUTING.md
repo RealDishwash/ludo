@@ -82,6 +82,20 @@ Three things to know:
   asset that stopped being packaged, shows up as a page that draws a header and
   nothing else — which a build and a typecheck both pass through happily.
 
+## Claude Code skills
+
+Shared skills for code review, writing, UI design and planning come from the
+`rommapp-skills` marketplace
+([rommapp/agent-skills](https://github.com/rommapp/agent-skills)).
+`.claude/settings.json` registers it once you trust the folder, but trusting it
+installs nothing, so install the plugins once per checkout:
+
+```sh
+for p in review writing design planning; do claude plugin install "$p@rommapp-skills" --scope project; done
+```
+
+They're namespaced, such as `/review:security-audit` and `/writing:plain-prose`.
+
 ## Conventions
 
 - **Commits** follow Conventional Commits with a scope naming the area:

@@ -1,13 +1,11 @@
-# Security
+# Security model
 
-## Reporting a vulnerability
+What Ludo handles, where to look when auditing it, and the limits it accepts by
+design.
 
-Please report security issues **privately**, through GitHub's
-[private vulnerability reporting](https://github.com/Covin90/ludo/security/advisories/new)
-(the Security tab → Report a vulnerability). Don't open a public issue for
-anything exploitable.
-
-Include what it affects, how to reproduce it, and what an attacker gets. You
+To report a vulnerability, follow the rommapp
+[security policy](https://github.com/rommapp/.github/blob/main/SECURITY.md),
+which sends reports privately through this repository's Security tab. You
 should get a first response within a week. Ludo is maintained by one person in
 their spare time, so please be patient with fixes — but do chase if you hear
 nothing.

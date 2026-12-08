@@ -85,6 +85,13 @@ One tag produces both assets, always at the same version — see
 [RELEASING.md](RELEASING.md), which explains why that is enforced rather than
 merely agreed.
 
+## Security
+
+Report vulnerabilities privately, as the rommapp
+[security policy](https://github.com/rommapp/.github/blob/main/SECURITY.md)
+describes. [docs/security-model.md](docs/security-model.md) covers what Ludo
+handles, its known limitations, and what's worth reporting.
+
 ## License
 
 [GPL-3.0](LICENSE). Ludo bundles third-party binaries — `libsigil.so` (MPL-2.0)
