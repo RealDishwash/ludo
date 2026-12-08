@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Please don't report security issues here — see the [security policy](https://github.com/rommapp/.github/blob/main/SECURITY.md).
+        Please don't report security issues here — see the [security policy](https://github.com/rommapp/.github/blob/main/SECURITY.md), and [Ludo's security model](https://github.com/rommapp/ludo/blob/dev/docs/security-model.md) for what's worth reporting.
 
   - type: dropdown
     id: shell
