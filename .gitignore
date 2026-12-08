@@ -98,8 +98,9 @@ dmypy.json
 *.zip
 releases/
 
-# Claude Code
-.claude/
+# Claude Code: local state stays out, the shared settings go in
+.claude/*
+!.claude/settings.json
 .romm-ref/
 
 node_modules/
