@@ -56,11 +56,31 @@ for suffix in ('-decky.zip', '-x86_64.AppImage', '-aarch64.AppImage'):
 raise SystemExit(1 if failures else 0)
 PY
 
+# The check imports the shipping backend, which needs `requests`. A machine's
+# own python3 often lacks it (an immutable distro, a fresh box): the import
+# error then read as "the release is unreachable", a false alarm about a
+# release that was fine. Use the first interpreter that can import it.
+pick_python() {
+  local c
+  for c in "${LUDO_PYTHON:-}" python3 "$ROOT/.venv/bin/python" \
+           "$ROOT/desktop/.venv/bin/python" \
+           "$ROOT/engine/.venv-tests/bin/python"; do
+    [ -n "$c" ] && command -v "$c" >/dev/null 2>&1 || continue
+    if "$c" -c 'import requests' >/dev/null 2>&1; then echo "$c"; return; fi
+  done
+  return 1
+}
+PY="$(pick_python)" || {
+  echo "error: no Python here can import 'requests', so nothing was checked." >&2
+  echo "Set LUDO_PYTHON, or create .venv as CONTRIBUTING.md describes." >&2
+  exit 2
+}
+
 channel=beta; case "$VERSION" in *-*) ;; *) channel=stable ;; esac
 echo "checking v$VERSION on the $channel channel, as a shipped install sees it"
 echo
 
-if VERSION="$VERSION" GH_TOKEN= GITHUB_TOKEN= python3 -c "$CHECK"; then
+if VERSION="$VERSION" GH_TOKEN= GITHUB_TOKEN= "$PY" -c "$CHECK"; then
   echo
   echo "both front-ends can see this release"
   exit 0
@@ -74,7 +94,7 @@ if [ -z "$TOKEN" ] && command -v gh >/dev/null 2>&1; then
 fi
 
 echo
-if [ -n "$TOKEN" ] && VERSION="$VERSION" GH_TOKEN="$TOKEN" python3 -c "$CHECK" >/dev/null 2>&1; then
+if [ -n "$TOKEN" ] && VERSION="$VERSION" GH_TOKEN="$TOKEN" "$PY" -c "$CHECK" >/dev/null 2>&1; then
   echo "The release itself is fine — it resolves when authenticated."
   echo "Users cannot see it because the repository is private: GitHub answers"
   echo "an unauthenticated read with 404, which the updater cannot tell apart"
