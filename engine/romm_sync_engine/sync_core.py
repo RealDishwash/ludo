@@ -26,6 +26,7 @@ from .process_lock import ProcessLock
 from .owned_tasks import OwnedTasks
 from .save_channels import snapshots_supported
 from . import events as _events
+from . import proc_watch
 from . import libretro_systems
 from . import (cemu_saves, eden_config, emulator_saves, folder_saves, gamecube_saves,
                play_sessions, ps2_memcard, save_channels, save_convert, switch_content,
@@ -8546,6 +8547,7 @@ class RetroArchInterface:
                                         stderr=subprocess.PIPE,
                                         text=True,
                                         env=self._host_subprocess_env())
+                proc_watch.expect_launch(result.pid)
 
                 # On Steam Deck Gaming Mode (gamescope) the daemon-spawned
                 # window won't gain focus on its own; tag it so gamescope shows it.
@@ -10769,6 +10771,7 @@ class RetroArchInterface:
                                     stderr=subprocess.PIPE,
                                     text=True,
                                     env=self._host_subprocess_env())
+            proc_watch.expect_launch(result.pid)
 
             # On Steam Deck Gaming Mode (gamescope) the daemon-spawned window
             # won't gain focus on its own; tag it so gamescope shows it.
@@ -13361,7 +13364,10 @@ class AutoSyncManager:
         self.enabled = False
         self.upload_enabled = True
         self.download_enabled = True
-        self.upload_delay = 3  # Configurable delay
+        # Seconds of quiet before a small save counts as written. Small saves and
+        # states are written in one go; 1.5s still covers a slow SD card, and
+        # every second here delays the in-game upload notice.
+        self.upload_delay = 1.5
         
         # File monitoring
         self.observer = None
@@ -13435,6 +13441,10 @@ class AutoSyncManager:
         # in for it while it is not running (see start_play_watch).
         self._monitor_beat = 0.0
         self._play_watch = None
+        # One /proc pass for all three emulators, cheap while one runs (see
+        # proc_watch). None off Linux: the old per-emulator checks stand.
+        self._proc_watch = (proc_watch.ProcWatch(own_app_id=app_id())
+                            if proc_watch.available() else None)
 
         # Launched-content aliases: on-disk stem -> rom_id. A ROM downloaded as
         # an archive can extract to files named nothing like the RomM entry (a
@@ -14168,11 +14178,17 @@ class AutoSyncManager:
                 try:
                     current_time = time.time()
 
-                    # 1. Check if RetroArch process is running
-                    retroarch_running = self.is_retroarch_running()
+                    # 1. Which emulators are up: one /proc pass for all three
+                    # (RetroArch, Eden, Cemu), or just the PIDs already known.
+                    retroarch_running, eden_running, cemu_running = self._emulators_running()
 
-                    # 2. Check if RetroArch network is responding (also returns content path)
-                    network_responding, network_content_path = self.is_retroarch_network_active()
+                    # 2. Check if RetroArch network is responding (also returns content path).
+                    # With no RetroArch process there is nothing to answer, and
+                    # the query is a socket and a 0.5s wait every tick.
+                    if retroarch_running:
+                        network_responding, network_content_path = self.is_retroarch_network_active()
+                    else:
+                        network_responding, network_content_path = False, None
 
                     # Log state changes
                     if retroarch_running != retroarch_was_running:
@@ -14197,8 +14213,6 @@ class AutoSyncManager:
                     # sitting on disk from 11:56 and not uploading until 14:05,
                     # on the next app start. Closing the emulator is the moment
                     # the save is both final and worth confirming to the user.
-                    eden_running = emulator_saves.eden_is_running()
-                    cemu_running = emulator_saves.cemu_is_running()
                     now_running = bool(retroarch_running or eden_running or cemu_running)
                     if now_running != self.game_running:
                         self.game_running = now_running
@@ -14280,7 +14294,9 @@ class AutoSyncManager:
                                 last_content = current_content
                                 last_mtime = current_mtime
                     
-                    time.sleep(1)  # Faster polling for network detection
+                    # 1s while a game is up (network/content detection and a
+                    # prompt close), or a launch is on its way; slower idle.
+                    time.sleep(self._monitor_interval(now_running))
                     
                 except Exception as e:
                     self.log(f"RetroArch monitoring error: {e}")
@@ -14309,16 +14325,32 @@ class AutoSyncManager:
                 if time.time() - self._monitor_beat < 5:
                     continue
                 try:
-                    running = (self.is_retroarch_running()
-                               or emulator_saves.eden_is_running()
-                               or emulator_saves.cemu_is_running())
+                    running = any(self._emulators_running())
                     self.play_sessions.observe(running)
+                    # The beat check above stays at 1s; only the look itself
+                    # is spaced out while nothing runs.
+                    time.sleep(self._monitor_interval(running) - 1)
                 except Exception as e:
                     logging.warning(f"play watch: {e}")
                     time.sleep(5)
 
         self._play_watch = threading.Thread(target=watch, daemon=True, name='romm-play-watch')
         self._play_watch.start()
+
+    def _emulators_running(self):
+        """(retroarch, eden, cemu) running, for the monitor and the play watch."""
+        watch = getattr(self, '_proc_watch', None)
+        if watch is not None:
+            up = watch.poll()
+            return up['retroarch'], up['eden'], up['cemu']
+        return (self.is_retroarch_running(), emulator_saves.eden_is_running(),
+                emulator_saves.cemu_is_running())
+
+    def _monitor_interval(self, running):
+        watch = getattr(self, '_proc_watch', None)
+        if watch is None:
+            return 1.0
+        return watch.next_interval(running)
 
     def is_retroarch_running(self):
         """Check if RetroArch process is actually running (not just flatpak containers)"""
@@ -14764,10 +14796,10 @@ class AutoSyncManager:
     def _settle_delay(self, file_path):
         """Seconds of no-change before the watcher treats a save as finished.
 
-        3 seconds suits a kilobyte .srm, which is written in one go. It does
+        1.5 seconds suits a kilobyte .srm, which is written in one go. It does
         not suit a PS2 memory card: the console takes several seconds to write
         8 MB ("do not remove the Memory Card"), goes quiet mid-write for longer
-        than 3 seconds, and so was uploaded half-finished and then again on
+        than that, and so was uploaded half-finished and then again on
         completion — two versions off a 10-version budget for one save, and the
         first of them a state the player never had.
 
@@ -14804,7 +14836,7 @@ class AutoSyncManager:
                     for file_path in uploads_to_process:
                         self.process_save_upload(file_path)
                     
-                    time.sleep(1)  # Check every second
+                    time.sleep(0.25)  # a dict scan; cheap, and keeps the notice prompt
                     
                 except Exception as e:
                     self.log(f"Upload worker error: {e}")
@@ -19111,6 +19143,9 @@ class AutoSyncManager:
             while len(self._launch_stems) > self._LAUNCH_ALIAS_LIMIT:
                 self._launch_stems.popitem(last=False)
             self._active_launch = (rom_id, time.time())
+            # Watch closely until the emulator shows up, so the play session
+            # starts when the game does rather than on the next idle tick.
+            proc_watch.expect_launch()
             while len(self._launch_aliases) > self._LAUNCH_ALIAS_LIMIT:
                 self._launch_aliases.popitem(last=False)
         except Exception as e:
