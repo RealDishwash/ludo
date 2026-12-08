@@ -309,13 +309,13 @@ def drain_notifications():
 # a state from one action merge even when they arrive apart. _TOAST_COALESCE_MAX
 # caps the total hold so a steady drip of events can't postpone it forever.
 #
-# 3s is measured, not guessed. Across 189 toast-worthy events the save/state gap
-# is bimodal: pairs from a single action land 0.21–0.54s apart, and the next gap
-# up is 9.35s — those wider ones are separate saves made during a session, which
-# SHOULD toast separately. 3s sits in the empty band between the two clusters:
-# ~6x headroom over the widest real pair, with no risk of welding two distinct
-# actions into one toast.
-_TOAST_COALESCE_SECONDS = 3.0
+# Measured across 189 toast-worthy events, the save/state gap is bimodal: pairs
+# from a single action land 0.21–0.54s apart, and the next gap up is 9.35s —
+# separate saves made during a session, which SHOULD toast separately. 1s keeps
+# ~2x headroom over the widest real pair while adding as little as possible to
+# the wait: in Gaming Mode this hold sits directly between the upload finishing
+# and the Steam notification, and 3s of it made the popup feel late.
+_TOAST_COALESCE_SECONDS = 1.0
 _TOAST_COALESCE_MAX = 20.0
 _pending_toasts = {}          # rom_id -> pending entry
 _pending_toasts_lock = threading.Lock()
@@ -407,7 +407,8 @@ def _queue_osd_line(ra, title):
 
 
 def _emit_game_sync_toast(title, body, rom_id=None, has_cover=False, over_games=False):
-    """Announce a save/state sync — in RetroArch if a game is up, else in Ludo.
+    """Announce a save/state sync — as a Steam notification under Decky; elsewhere
+    in RetroArch if a game is up, else in Ludo.
 
     Mid-session, Ludo's window is behind the emulator: its toast is never seen,
     only heard, so the whole notification amounts to a sound over the game.
@@ -423,9 +424,11 @@ def _emit_game_sync_toast(title, body, rom_id=None, has_cover=False, over_games=
     here: no notification in Ludo while a game is running.
     """
     global _osd_ra
-    # over_games: a notice worth the same surface for every emulator, which
-    # Steam's notification is where there is one.
-    if over_games and _toasts_over_games:
+    # Under the Decky plugin a Steam notification is drawn over the game, so
+    # it beats RetroArch's OSD there: one surface for every emulator, and it
+    # matches the rest of Gaming Mode. The OSD is for when Ludo's own window
+    # is the only other choice (the desktop app, Steam or not).
+    if _toasts_over_games:
         push_notification('save', title, body, rom_id=rom_id, has_cover=has_cover)
         return
     try:
