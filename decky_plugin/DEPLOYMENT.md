@@ -105,7 +105,6 @@ find "${TMP_DIR}/${PLUGIN_NAME}/py_modules" -maxdepth 1 -name '*.dist-info' -exe
 # already placed it at py_modules/ludo_app/assets/ — where the backend reads
 # it. Only the plugin-list icon is copied to the plugin root.
 cp "${PLUGIN_DIR}/py_modules/ludo_app/assets/logo.png" "${TMP_DIR}/${PLUGIN_NAME}/assets/"
-cp "${PLUGIN_DIR}/bin/7zz" "${TMP_DIR}/${PLUGIN_NAME}/bin/" && chmod +x "${TMP_DIR}/${PLUGIN_NAME}/bin/7zz"
 cp "${PLUGIN_DIR}/bin/romm-session-host" "${TMP_DIR}/${PLUGIN_NAME}/bin/" && chmod +x "${TMP_DIR}/${PLUGIN_NAME}/bin/romm-session-host"  # Steam session-host: the RomM tile's exe; execs the picked emulator as a Steam-tracked child so the overlay works on Deck Gaming Mode
 (cd "$TMP_DIR" && zip -rq "$OUT_ZIP" "${PLUGIN_NAME}/")
 mv "$TMP_DIR/$OUT_ZIP" .
@@ -176,7 +175,7 @@ Decky Loader's installer validates all of these. **Any missing file causes silen
 | `py_modules/urllib3/`, `certifi/`, `charset_normalizer/`, `idna/` | YES | Transitive deps of requests |
 | `assets/logo.png` | NO | Plugin icon shown in Decky's plugin list (the copy the backend serves is `py_modules/ludo_app/assets/logo.png`) |
 | `py_modules/ludo_app/assets/` | YES | All served artwork, vendored automatically by `cp -rL`: the plugin logo, the RomM brand mark `romm-isotipo.svg` (served pre-connection by `get_romm_logo` because RomM server assets need auth), and the RomM Steam tiles `romm-{grid,hero,logo,header,icon}.png` (served by `get_romm_artwork` for the optional 'RomM' launcher tile, painted via `SetCustomArtworkForApp`; regenerate with `scripts/gen_romm_artwork.py` — needs cairosvg, dev-only). |
-| `bin/7zz` | NO | Static 7-Zip (x64) for `.7z` extraction — SteamOS has no system 7z. `sync_core._find_7z()` resolves `<plugin>/bin/7zz`. Must be `chmod +x`. Without it: `.7z` console ROMs still load via RetroArch, `.7z` PC games won't auto-extract. |
+| `py_modules/romm_sync_engine/bin/<arch>/7zz` | NO | 7-Zip (x86_64 and aarch64) for `.7z` extraction, vendored with the engine by `cp -rL`. SteamOS and handheld distros have no system 7z. Without it a `.7z` disc game (PSX `.cue` + `.bin`) cannot launch; only single-file cartridge games load from an archive. |
 | `bin/romm-session-host` | NO | Exe behind the "RomM" Steam tile. When a game is picked, the backend `prepare_steam_launch` writes a launch-spec and the frontend RunGame's the tile; Steam launches this script as a tracked game (opening the overlay session) and it `exec`s the resolved emulator argv in-place, so the emulator inherits the Steam overlay on Deck Gaming Mode. Returned by `get_session_host_path`. Must be `chmod +x`. Without it: Play falls back to a direct daemon launch (no working overlay). |
 
 ### ZIP structure

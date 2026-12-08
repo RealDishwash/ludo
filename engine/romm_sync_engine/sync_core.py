@@ -2520,18 +2520,31 @@ class SteamGridImageGenerator:
 def _find_7z():
     """Locate a 7-Zip CLI binary, returning its path or None.
 
-    Search order: $ROMM_7ZIP env override, a bundled static binary shipped with
-    the app (bin/7zz next to sync_core or one level up — e.g. the Decky plugin's
-    bin/, since SteamOS has no system 7z), then anything on PATH. The bundled
-    static 7zz has no dependencies, avoiding py7zr's C-extension bundling issues.
+    Search order: $ROMM_7ZIP env override, the 7zz bundled for this machine in
+    bin/<arch>/ inside this package (SteamOS and handheld distros ship no 7z,
+    and the Decky zip carries no py7zr), a bin/7zz beside the package, then
+    anything on PATH.
     """
     import shutil as _sh
+    import platform as _plat
     env = os.environ.get('ROMM_7ZIP')
     if env and os.path.isfile(env) and os.access(env, os.X_OK):
         return env
     here = Path(__file__).resolve().parent
-    for cand in (here / 'bin' / '7zz', here.parent / 'bin' / '7zz'):
-        if cand.is_file() and os.access(cand, os.X_OK):
+    machine = (_plat.machine() or '').lower()
+    machine = {'amd64': 'x86_64', 'arm64': 'aarch64'}.get(machine, machine)
+    for cand in (here / 'bin' / machine / '7zz', here / 'bin' / '7zz',
+                 here.parent / 'bin' / '7zz'):
+        if not cand.is_file():
+            continue
+        if not os.access(cand, os.X_OK):
+            # An installer that unpacks the plugin zip with Python's zipfile
+            # drops the executable bit.
+            try:
+                cand.chmod(cand.stat().st_mode | 0o111)
+            except OSError:
+                continue
+        if os.access(cand, os.X_OK):
             return str(cand)
     for exe in ('7zz', '7z', '7za', '7zr'):
         found = _sh.which(exe)
@@ -2578,8 +2591,9 @@ def _extract_archive(archive_path, dest_dir, on_progress=None):
 
     .7z uses the system 7z/7za/7zr CLI (streaming its own percentage) when
     available, else py7zr if installed. Returns False (without raising) when .7z
-    support is unavailable, so the caller can leave the archive in place
-    (RetroArch reads .zip/.7z natively for most cores anyway).
+    support is unavailable, so the caller can leave the archive in place.
+    RetroArch only loads that for single-file cartridge games: disc games
+    (.cue/.bin) need the files on disk, which is why 7zz is bundled.
 
     on_progress(percent) — when given, called with an integer 0..100 as the
     extraction advances (best-effort: 7z reports real percent via -bsp1; the zip

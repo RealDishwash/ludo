@@ -63,3 +63,25 @@ filename-only identification, as described above.
   (glibc 2.43). The previous build here was `8a3b008`, from before Sigil's
   save collect/restore API: `sigil_saves.available()` was False on ARM, and
   identification lacked the fixes between the two commits.
+
+## `7zz` — 7-Zip 26.06
+
+`x86_64/7zz` and `aarch64/7zz` unpack `.7z` downloads. Disc games (`.cue` +
+`.bin`, `.gdi`, multi-track sets) must be unpacked before RetroArch can load
+them; only single-file cartridge games load straight from an archive. SteamOS
+and handheld distros ship no `7z`, and the Decky zip carries no `py7zr`, so
+without these a `.7z` disc game failed to launch there. `sync_core._find_7z()`
+tries the subdirectory for `uname -m` first, and restores the executable bit
+if an installer dropped it.
+
+Both are the official builds, unmodified, from
+https://github.com/ip7z/7zip/releases/tag/26.06 (7-Zip, 2026-11-06):
+
+- `7z2606-linux-x64.tar.xz` sha256 `2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e`
+  - `x86_64/7zz` sha256 `f94066e93f9a807547a3bff1021b3ec79d5ea4f57dfead018e9698182ad283b5`, highest requirement `GLIBC_2.16`
+- `7z2606-linux-arm64.tar.xz` sha256 `edcc408aacce77da5223728f2eceb5e9f6dc713b8a9df934ad21e2a7f7560627`
+  - `aarch64/7zz` sha256 `798bf71d3e2c33ae098c32965b9868e1b4ae8bfaeeba9bed06d9eabceffcd1a4`, highest requirement `GLIBC_2.17`
+- License: the 7-Zip License (main code GNU LGPL v2.1+; parts BSD 3-clause; the
+  unRAR code under its own restriction). See https://www.7-zip.org/license.txt
+
+The aarch64 build was tested on an Anbernic RG556 listing a 363 MB PSX `.7z`.
